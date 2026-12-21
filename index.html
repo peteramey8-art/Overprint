@@ -1,0 +1,2416 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Overprint</title>
+<meta name="description" content="A riso print simulator: upload a photo and it is separated into spot inks and printed with grain, halftone, line or solid screens, misregistration and ink wear on coloured paper. Export prints, plates for a real Riso, and looping animations as GIFs or videos, including boil, drift, depth and print-run motions. Off-white with bold black rules and red, yellow and blue accents. Also called a risograph effect or riso camera.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a 3px black rule under the masthead, the print on a grey ground at left, a ruled control column at right.
+   Palette: three primaries plus black on off-white. Type: Jost for everything spoken, DM Mono for numbers and notes. */
+:root{
+  --bg:#f2f1ed; --surface:#deddd7; --fg:#111110; --muted:#66655f;
+  --red:#e5372a; --yellow:#f4c514; --blue:#1d4ed8;
+  --on-red:#fff; --on-blue:#fff;
+  --sans:"Jost","Futura","Century Gothic",system-ui,sans-serif;
+  --mono:"DM Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#141413; --surface:#242422; --fg:#f2f1ed; --muted:#a3a29b;
+  --red:#ff5a4a; --yellow:#ffd23f; --blue:#6b94ff; --on-red:#111110; --on-blue:#111110; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#141413; --surface:#242422; --fg:#f2f1ed; --muted:#a3a29b;
+  --red:#ff5a4a; --yellow:#ffd23f; --blue:#6b94ff; --on-red:#111110; --on-blue:#111110; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:400 15px/1.45 var(--sans)}
+.wrap{max-width:1280px;margin:0 auto;padding-block:18px 40px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{display:flex;flex-wrap:wrap;gap:14px 20px;align-items:center;justify-content:space-between;
+  padding-bottom:16px;margin-bottom:20px;border-bottom:3px solid var(--fg)}
+.brand{display:flex;align-items:center;gap:14px;min-width:0}
+.mark{flex:none;width:54px;height:18px}
+.c-y{fill:var(--yellow)} .c-r{fill:var(--red)} .c-b{fill:var(--blue)}
+h1{font:700 clamp(26px,5vw,38px)/1 var(--sans);margin:0;letter-spacing:-.035em;text-transform:lowercase}
+h2{font:700 12px/1.2 var(--sans);margin:0;letter-spacing:.14em;text-transform:uppercase}
+button,select{font:600 14px/1.2 var(--sans);letter-spacing:.01em;color:var(--fg);background:transparent;border:2px solid var(--fg);border-radius:0;padding:10px 14px;cursor:pointer;min-width:0}
+button:hover,select:hover{background:var(--fg);color:var(--bg)}
+button:disabled{opacity:.35;cursor:default;background:transparent;color:var(--fg)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button.primary{background:var(--blue);color:var(--on-blue)}
+#takeBtn{background:var(--red);color:var(--on-red)}
+button.primary:hover{background:var(--fg);color:var(--bg)}
+button[aria-pressed="true"]{background:var(--fg);color:var(--bg)}
+select{appearance:none;-webkit-appearance:none;padding-right:34px;
+  background-image:linear-gradient(45deg,transparent 50%,var(--fg) 50%),linear-gradient(135deg,var(--fg) 50%,transparent 50%);
+  background-position:calc(100% - 17px) 52%,calc(100% - 12px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+select:hover{background-image:linear-gradient(45deg,transparent 50%,var(--bg) 50%),linear-gradient(135deg,var(--bg) 50%,transparent 50%)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start}
+@media (max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{min-width:0;display:grid;gap:12px}
+.surface{position:relative;min-height:260px;display:grid;place-items:center;background:var(--surface);padding:clamp(12px,3vw,28px)}
+.surface.drag{outline:4px solid var(--blue);outline-offset:-4px}
+.scroller{width:100%;max-height:74vh;overflow:auto;display:flex}
+#out{display:block;margin:auto;max-width:100%;max-height:calc(74vh - 4px);cursor:zoom-in}
+.scroller.zoom #out{max-width:none;max-height:none;cursor:zoom-out}
+.note{color:var(--muted);font:400 12px/1.5 var(--mono);margin:0}
+#status{min-height:18px}
+.panel{min-width:0;border-top:3px solid var(--fg)}
+.panel section{padding:18px 0;border-bottom:2px solid var(--fg);display:grid;gap:12px}
+.panel section h2{margin:0}
+.preset{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:13px}
+.dots{display:inline-flex}
+.dot{width:14px;height:14px;border-radius:50%;display:inline-block;border:1.5px solid var(--fg)}
+.dots .dot+.dot{margin-left:-5px}
+.slot{display:flex;gap:8px;align-items:center}
+.slot select,.slot input[type=text]{flex:1;min-width:0}
+.slot .dot{width:26px;height:26px;flex:none;border-width:2px}
+label.slider{display:grid;grid-template-columns:104px minmax(0,1fr) 30px;gap:10px;align-items:center;font-weight:500}
+label.slider output{text-align:right;color:var(--muted);font:400 12px var(--mono);font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:22px;margin:0;background:transparent;cursor:pointer;min-width:0}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:var(--fg)}
+input[type=range]::-moz-range-track{height:2px;background:var(--fg)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;margin-top:-7px;border-radius:50%;background:var(--red);border:2px solid var(--fg)}
+input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:var(--red);border:2px solid var(--fg)}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px var(--blue)}
+input[type=range]:focus-visible::-moz-range-thumb{box-shadow:0 0 0 3px var(--blue)}
+.paper{width:32px;height:32px;border-radius:50%;padding:0;border:2px solid var(--fg)}
+.paper:hover{background-clip:padding-box}
+.paper[aria-pressed="true"]{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--fg)}
+.check{display:flex;gap:10px;align-items:center;font-weight:500;cursor:pointer}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;width:20px;height:20px;margin:0;border:2px solid var(--fg);background:transparent;display:grid;place-content:center;cursor:pointer;flex:none}
+input[type=checkbox]:checked{background:var(--blue)}
+input[type=checkbox]:checked::after{content:"";width:8px;height:8px;background:var(--on-blue)}
+input[type=text]{font:500 14px var(--sans);color:var(--fg);background:transparent;border:2px solid var(--fg);border-radius:0;padding:9px 10px;width:100%;min-width:0}
+input[type=text]::placeholder{color:var(--muted)}
+label.field{display:grid;gap:6px;font-weight:500}
+#camera{position:absolute;inset:0;background:#0b0b0a;color:#fff;z-index:5;display:flex;flex-direction:column;overflow:hidden}
+#camera .view{flex:1;min-height:0;position:relative}
+#live{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#camera .bar{display:flex;justify-content:space-between;align-items:center;padding:14px;gap:8px}
+#camera .bar button{background:transparent;border-color:#fff;color:#fff}
+#camera .bar button:hover{background:#fff;color:#0b0b0a}
+#camera .bar #shutter{width:64px;height:64px;border-radius:50%;background:var(--red);border:4px solid #fff;padding:0;flex:none}
+#camera .bar #shutter:hover{background:#fff}
+body.camopen .surface{height:70vh;min-height:360px;padding:0}
+body.camopen .scroller{display:none}
+#filters{display:flex;gap:8px;overflow-x:auto;min-width:0;padding:2px 2px 8px;scroll-snap-type:x proximity}
+.filter{flex:1 0 96px;max-width:180px;display:grid;gap:0;padding:0;font-size:12px;scroll-snap-align:start;text-align:left}
+.filter canvas{display:block;width:100%;aspect-ratio:3/2;height:auto;object-fit:cover;background:var(--surface);border-bottom:2px solid var(--fg)}
+.filter span{padding:7px 8px 8px;font-weight:600;line-height:1.15}
+.filter:hover canvas{border-color:var(--bg)}
+#views{gap:0}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+#randBtn{background:var(--yellow);color:#111110}
+#randBtn:hover{background:var(--fg);color:var(--bg)}
+.inkpick{appearance:none;-webkit-appearance:none;width:26px;height:26px;flex:none;padding:0;border:2px solid var(--fg);border-radius:50%;background:none;cursor:pointer}
+.inkpick::-webkit-color-swatch-wrapper{padding:0}
+.inkpick::-webkit-color-swatch{border:0;border-radius:50%}
+.inkpick::-moz-color-swatch{border:0;border-radius:50%}
+.ink{display:grid;gap:6px}
+.dens{display:grid;grid-template-columns:auto minmax(0,1fr) 40px auto auto;gap:8px;align-items:center;padding-left:34px}
+.dens span,.dens output{font:400 12px var(--mono);color:var(--muted)}
+.dens output{text-align:right;font-variant-numeric:tabular-nums}
+.mini{padding:4px 0;width:34px;min-width:0;text-align:center}
+.paperpick{width:32px;height:32px}
+.paperpick.on{box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--fg)}
+.scroller{touch-action:pan-x pan-y}
+.scroller.compare #out{cursor:ew-resize;touch-action:pan-y}
+#keys{margin-top:-4px}
+.busy{position:absolute;top:10px;right:10px;z-index:4;display:flex;gap:8px;align-items:center;background:var(--fg);color:var(--bg);font:500 12px/1 var(--mono);padding:7px 10px;pointer-events:none}
+.busy::before{content:"";width:9px;height:9px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.busy::before{animation:none}}
+@media (hover:none){#keys{display:none}}
+#views button{margin-right:-2px}
+#views button[aria-pressed="true"]{position:relative;z-index:1}
+@media (max-width:480px){
+  label.slider{grid-template-columns:92px minmax(0,1fr) 28px}
+}
+
+/* ---------- Layout: keep the print in view while the controls scroll ---------- */
+.pin{display:grid;gap:12px;min-width:0}
+.sm{display:none}
+
+/* Desktop and tablet landscape: the preview column stays put beside the long control column. */
+@media (min-width:861px) and (min-height:620px){
+  .stage{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto;scrollbar-width:none}
+  .stage::-webkit-scrollbar{display:none}
+  .surface{padding:20px}
+  .scroller{max-height:calc(100vh - 366px)}
+  #out{max-height:calc(100vh - 370px)}
+  .filter{max-width:124px}
+}
+
+/* Phones and portrait tablets: one column, with the print and methods pinned at the top. */
+@media (max-width:860px){
+  .wrap{padding-block:10px 32px}
+  header{flex-wrap:nowrap;gap:10px;padding-bottom:10px;margin-bottom:12px}
+  header .row{flex-wrap:nowrap;flex:none}
+  header .row button{padding:9px 12px}
+  .brand{gap:10px}
+  .mark{width:42px;height:14px}
+  h1{font-size:28px}
+  main{gap:14px}
+  .stage{display:contents}
+  .pin{position:sticky;top:env(safe-area-inset-top,0px);z-index:6;background:var(--bg);gap:8px;
+    margin-top:-8px;padding:8px 0 10px;border-bottom:2px solid var(--fg);
+    box-shadow:0 0 0 100vmax var(--bg);clip-path:inset(0 -100vmax)}      /* cover the side gutters too */
+  .surface{padding:8px;min-height:160px}
+  .scroller{max-height:40vh;max-height:40svh}
+  #out{max-height:calc(40vh - 2px);max-height:calc(40svh - 2px)}
+  #filters{gap:6px;padding:0}
+  .filter{flex:1 1 0;min-width:62px;max-width:none;font-size:11px}
+  .filter span{padding:4px 6px 5px;line-height:1.1}
+  .toolbar{gap:8px}
+  #views{flex-wrap:nowrap;overflow-x:auto;width:100%;scrollbar-width:none;padding-bottom:2px}
+  #views::-webkit-scrollbar{display:none}
+  #views.more{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
+  #views button{flex:none;padding:8px 11px;font-size:13px}
+  .toolbar > .row:last-child{width:100%;flex-wrap:nowrap}
+  .toolbar > .row:last-child button{flex:1}
+  body.camopen .surface{height:62vh;height:62svh;min-height:300px}
+}
+/* Phones held sideways: print on the left, controls scrolling on the right. */
+@media (max-width:860px) and (max-height:600px){
+  main{grid-template-columns:minmax(0,1fr) minmax(260px,40%);gap:16px}
+  header{margin-bottom:8px}
+  .stage{display:grid;gap:8px;position:sticky;top:8px;max-height:calc(100vh - 16px);overflow-y:auto;scrollbar-width:none}
+  .stage::-webkit-scrollbar{display:none}
+  .pin{position:static;border-bottom:0;margin-top:0;padding:0}
+  .scroller{max-height:calc(100vh - 150px)} #out{max-height:calc(100vh - 154px)}
+  #formats{display:none}
+}
+@media (max-width:600px) and (max-height:600px){ main{grid-template-columns:minmax(0,1fr)} .stage{position:static;max-height:none} }
+@media (max-width:400px){ .lg{display:none} .sm{display:inline} }
+
+/* Fingers need bigger targets than a mouse. */
+@media (pointer:coarse){
+  input[type=range]{height:34px}
+  input[type=range]::-webkit-slider-thumb{width:24px;height:24px;margin-top:-11px}
+  input[type=range]::-moz-range-thumb{width:20px;height:20px}
+  .paper,.paperpick{width:40px;height:40px}
+  .inkpick{width:32px;height:32px}
+  .dens{padding-left:40px}
+  .mini{width:40px;padding:8px 0}
+  .preset{padding:9px 12px}
+  input[type=checkbox]{width:24px;height:24px}
+  input[type=checkbox]:checked::after{width:10px;height:10px}
+  input[type=text],select{font-size:16px}      /* stops iPhones zooming the page when a field is tapped */
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 60 20" aria-hidden="true"><circle class="c-y" cx="10" cy="10" r="10"/><rect class="c-r" x="20" y="0" width="20" height="20"/><polygon class="c-b" points="50,0 60,20 40,20"/></svg>
+      <h1>Overprint</h1>
+    </div>
+    <div class="row">
+      <button class="primary" id="takeBtn"><span class="lg">Take photo</span><span class="sm">Photo</span></button>
+      <button id="uploadBtn"><span class="lg">Upload image</span><span class="sm">Upload</span></button>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" hidden>
+    <input type="file" id="captureInput" accept="image/*" capture="environment" hidden>
+  </header>
+
+  <main>
+    <div class="stage">
+      <div class="pin" id="pin">
+      <div class="surface" id="surface">
+        <div class="busy" id="busy" role="status" hidden>Printing…</div>
+        <div class="scroller" id="scroller"><canvas id="out" aria-label="Print preview"></canvas></div>
+        <div id="camera" hidden>
+          <div class="view"><canvas id="live" aria-label="Live viewfinder"></canvas></div>
+          <div class="bar">
+            <button id="camClose">Cancel</button>
+            <button id="shutter" aria-label="Capture photo" disabled></button>
+            <button id="camFlip">Flip</button>
+          </div>
+        </div>
+      </div>
+      <div id="filters" role="group" aria-label="Riso method"></div>
+      </div>
+      <div class="toolbar">
+        <div class="row" id="views" role="group" aria-label="Preview"></div>
+        <div class="row">
+          <button type="button" id="randBtn">Randomise</button>
+          <button type="button" id="undoBtn" disabled>Undo</button>
+          <button type="button" id="redoBtn" disabled>Redo</button>
+        </div>
+      </div>
+      <p class="note" id="keys">Keys: ← → method · R randomise · C compare · Z zoom (or Ctrl+scroll) · A animate · S save · Ctrl+Z undo</p>
+      <p class="note" id="status" role="status">Showing a sample image. Pick a riso method, then take a photo or upload your own.</p>
+      <p class="note" id="formats">Works with JPEG, PNG and WebP photos. RAW camera files (DNG, CR2, NEF, ARW and others) don’t work. Export a JPEG from your camera or photo app first.</p>
+    </div>
+
+    <div class="panel">
+      <div id="risoPanel">
+      <section>
+        <h2>Inks</h2>
+        <div class="row" id="presets"></div>
+        <div id="slots" style="display:grid;gap:8px"></div>
+        <div class="row"><button id="addInk">Add ink</button><button type="button" id="suggestBtn">Suggest inks</button></div>
+        <p class="note">Inks print in this order, top to bottom. Each one sits slightly over the inks before it, so order changes the colours a little.</p>
+      </section>
+      <section>
+        <h2>Print texture</h2>
+        <label class="slider">Dot size<input type="range" id="size" min="2" max="14" value="6"><output></output></label>
+        <label class="slider">Misalignment<input type="range" id="misreg" min="0" max="20" value="5"><output></output></label>
+        <label class="slider">Ink wear<input type="range" id="wear" min="0" max="100" value="35"><output></output></label>
+        <span class="note">Cheap machines (tap to layer, any number)</span>
+        <div class="row seg" id="machineSeg" role="group" aria-label="Cheap machines"></div>
+        <label class="slider" id="machineAmtRow">Machine wear<input type="range" id="machineAmt" min="0" max="100" value="50"><output></output></label>
+        <label class="check" id="machineFlipRow"><input type="checkbox" id="machineFlip" checked> In loops, a fresh texture every frame, like a flipbook</label>
+        <p class="note" id="machineNote"></p>
+      </section>
+      <section>
+        <h2>Paper</h2>
+        <div class="row" id="papers"></div>
+        <label class="slider">Paper texture<input type="range" id="paperTex" min="0" max="100" value="50"><output></output></label>
+        <label class="slider">Ink soaks in<input type="range" id="inkSoak" min="0" max="100" value="50"><output></output></label>
+        <p class="note">Ink soaks in: the ink follows the paper, pooling darker in its hollows and lighter over its ridges and fibres. It doesn’t remove ink the way Ink wear does.</p>
+      </section>
+      </div>
+      <section id="cropPanel">
+        <h2>Crop</h2>
+        <div class="row" id="aspects" role="group" aria-label="Aspect ratio"></div>
+        <label class="slider">Zoom<input type="range" id="cropZoom" min="100" max="300" value="100"><output></output></label>
+        <label class="slider">Left / right<input type="range" id="cropX" min="-100" max="100" value="0"><output></output></label>
+        <label class="slider">Up / down<input type="range" id="cropY" min="-100" max="100" value="0"><output></output></label>
+        <div class="row"><button type="button" id="cropSwap">Rotate shape</button><button type="button" id="cropReset">Reset crop</button></div>
+      </section>
+      <section>
+        <h2>Photo</h2>
+        <label class="slider">Brightness<input type="range" id="bright" min="-50" max="50" value="0"><output></output></label>
+        <label class="slider">Contrast<input type="range" id="contrast" min="-50" max="50" value="10"><output></output></label>
+        <label class="slider">Saturation<input type="range" id="sat" min="-50" max="50" value="0"><output></output></label>
+        <label class="slider" id="strengthRow">Strength<input type="range" id="strength" min="0" max="100" value="100"><output></output></label>
+        <label class="check" id="borderRow"><input type="checkbox" id="border" checked> Paper border</label>
+        <p class="note" id="borderNote" hidden>Real Riso machines can’t print right to the edge of the sheet; they leave about 5 mm. For a full-bleed print, trim it afterwards.</p>
+        <div><button id="reshuffle">New variation</button></div>
+      </section>
+      <section id="presetPanel">
+        <h2>Saved looks</h2>
+        <div class="slot"><input type="text" id="presetName" placeholder="Name this look, or paste a code" aria-label="Look name or code"><button type="button" id="presetSave">Save</button></div>
+        <div id="presetList" style="display:grid;gap:6px"></div>
+        <div class="row"><button type="button" id="lookCopy">Copy look code</button></div>
+        <p class="note">Saves the current method, inks, settings and crop shape in this browser. To use a look code someone sent you, paste it into the name box.</p>
+      </section>
+      <section>
+        <h2>Animate</h2>
+        <div class="row"><button type="button" class="red" id="animBtn" aria-pressed="false">Play as a loop</button></div>
+        <div class="row seg" id="motionSeg" role="group" aria-label="Motion"></div>
+        <p class="note" id="motionNote"></p>
+        <label class="slider" id="aFramesRow">Frames<input type="range" id="aFrames" min="2" max="8" value="4"><output></output></label>
+        <label class="slider">Speed<input type="range" id="aFps" min="3" max="15" value="8"><output></output></label>
+        <label class="slider" id="aDepthRow">Depth<input type="range" id="aDepth" min="10" max="100" value="50"><output></output></label>
+        <label class="slider" id="aBpmRow">Tempo<input type="range" id="aBpm" min="60" max="180" value="120"><output></output></label>
+        <label class="check"><input type="checkbox" id="aPing"> Ping-pong (forwards, then backwards)</label>
+        <label class="check"><input type="checkbox" id="aMarks"> Annotation marks on random frames (pen, pencil, highlighter)</label>
+        <label class="slider" id="aMarkRow" hidden>How often<input type="range" id="aMarkAmt" min="10" max="100" value="40"><output>40</output></label>
+        <div class="row"><select id="gifSize" aria-label="GIF size"><option value="480">GIF 480 px</option><option value="720" selected>GIF 720 px</option><option value="1080">GIF 1080 px (large file)</option></select>
+          <button type="button" id="gifBtn">Save GIF</button></div>
+        <div class="row"><select id="videoSize" aria-label="Video size"><option value="1080" selected>Video 1080 px</option><option value="1440">Video 1440 px</option></select>
+          <select id="videoQuality" aria-label="Video quality"><option value="3" selected>Best quality</option><option value="1.2">Smaller file</option></select></div>
+        <label class="check"><input type="checkbox" id="crisp" checked> Crisp colour grain (recommended)</label>
+        <div class="row"><select id="videoLen" aria-label="Video length"><option value="3">3 seconds</option><option value="6" selected>6 seconds</option><option value="15">15 seconds</option></select>
+          <button type="button" id="videoBtn">Save video</button></div>
+        <div class="row"><button type="button" id="framesBtn">Save frames (PNG ZIP)</button></div>
+        <p class="note" id="animNote">Misalignment sets how far the inks move. The loop uses your inks, method, paper and border. Videos are encoded frame by frame at a high bitrate. Video stores colour at half resolution, which smears fine colour grain; Crisp colour grain prints the grain in 2×2 blocks so it survives. For a perfect copy to edit elsewhere, save the frames as PNGs.</p>
+      </section>
+      <section>
+        <h2>Export</h2>
+        <label class="field">Size
+          <select id="exportSize">
+            <optgroup label="Screen">
+              <option value="1600">1600 px</option>
+              <option value="2400" selected>2400 px</option>
+              <option value="3600">3600 px</option>
+            </optgroup>
+            <optgroup label="Print · 300 dpi">
+              <option value="1800" data-print="1">4 × 6 in</option>
+              <option value="2100" data-print="1">5 × 7 in</option>
+              <option value="3000" data-print="1">8 × 10 in</option>
+              <option value="2480" data-print="1">A5</option>
+              <option value="3508" data-print="1">A4</option>
+            </optgroup>
+          </select>
+        </label>
+        <label class="field">Format
+          <select id="exportFormat">
+            <option value="jpg">JPEG</option>
+            <option value="png">PNG (lossless)</option>
+          </select>
+        </label>
+        <p class="note" id="exportNote"></p>
+        <div class="row"><button class="primary" id="saveBtn">Save image</button><button type="button" id="shareBtn" hidden>Share</button></div>
+        <div id="plateNote" style="display:grid;gap:10px">
+          <div class="row"><button type="button" id="zipBtn">Save all plates (ZIP)</button></div>
+          <label class="check"><input type="checkbox" id="marks" checked> Crop and registration marks</label>
+          <p class="note">Each plate is a grayscale PNG, with a preview and a list of inks. To save one plate, open its tab under the preview. For a real riso printer, pick Smooth plates first.</p>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script id="engine">
+'use strict';
+/* Everything in this script is pure image maths. The page runs it, and so does a background worker built from this same text. */
+/* ============ Data ============ */
+/* Riso ink colours, grouped by family. Hex values approximate each ink printed on white stock. */
+const INKS = {
+  black:     ['Black', '#1c1a1b'],
+  lightgray: ['Light Gray', '#88898a'],
+  fedblue:   ['Federal Blue', '#3d5588'],
+  medblue:   ['Medium Blue', '#3255a4'],
+  blue:      ['Blue', '#0078bf'],
+  cornflower:['Cornflower', '#62a8e5'],
+  aqua:      ['Aqua', '#5ec8e5'],
+  teal:      ['Teal', '#00838a'],
+  mint:      ['Mint', '#82d8d5'],
+  hunter:    ['Hunter Green', '#407060'],
+  green:     ['Green', '#00a95c'],
+  kelly:     ['Kelly Green', '#67b346'],
+  moss:      ['Moss', '#68724d'],
+  lime:      ['Light Lime', '#e3ed55'],
+  yellow:    ['Yellow', '#ffe800'],
+  sunflower: ['Sunflower', '#ffb511'],
+  orange:    ['Orange', '#ff6c2f'],
+  fluoorange:['Fluorescent Orange', '#ff7477'],
+  scarlet:   ['Scarlet', '#f65058'],
+  red:       ['Bright Red', '#f15060'],
+  crimson:   ['Crimson', '#e45d50'],
+  raspberry: ['Raspberry Red', '#d1517a'],
+  fluopink:  ['Fluorescent Pink', '#ff48b0'],
+  burgundy:  ['Burgundy', '#914e72'],
+  violet:    ['Violet', '#9d7ad2'],
+  purple:    ['Purple', '#765ba7'],
+  brown:     ['Brown', '#925f52'],
+  gold:      ['Metallic Gold', '#ac936e']
+};
+const isHex = s => /^#[0-9a-f]{6}$/i.test(s);
+const isInk = id => !!INKS[id] || isHex(id);
+const inkHex = id => isHex(id) ? id : INKS[id][1];
+const inkName = id => isHex(id) ? `Custom ${id.toUpperCase()}` : INKS[id][0];
+const inkSlug = id => isHex(id) ? 'custom-' + id.slice(1) : id;
+const PRESETS = [
+  ['Pink + Blue', ['fluopink','blue']],
+  ['Three colour', ['fluopink','yellow','blue']],
+  ['Red + Teal', ['red','teal']],
+  ['Sunset', ['sunflower','fluopink','fedblue']],
+  ['One ink', ['fedblue']],
+  ['Four ink', ['fluopink','yellow','blue','black']]
+];
+const PAPERS = [['White','#fbfaf6'],['Natural','#f2ecdd'],['Newsprint','#dedbd0'],['Blush','#f6ded8'],['Kraft','#c9a97e']];
+/* The ways a Riso turns a photo into ink. Each is offered as a method in the strip under the preview. */
+const SCREENS = [
+  ['grain',  'Grain touch', 'Grain touch: fine scattered dots, the Riso’s own photo mode. Soft, grainy tones.'],
+  ['dots',   'Halftone',    'Halftone: a regular dot screen, angled per ink. Bigger dots read as pop-art.'],
+  ['lines',  'Line screen', 'Line screen: tone made from parallel lines, like an engraving.'],
+  ['solid',  'Solid',       'Solid: the Riso’s line mode. Each ink prints flat or not at all, so the picture posterises.'],
+  ['smooth', 'Smooth plates','Smooth plates: unscreened tone. Use this when exporting plates for a real Riso, which screens them itself.']
+];
+const ANGLES = [15, 75, 0, 45];        // screen angle per ink layer, degrees
+const OPACITY = 0.94;                  // riso ink is slightly translucent
+const COVER = 0.12;                    // ...but each ink partly covers the ones printed before it, so print order shows
+const PREVIEW_EDGE = 1300, LIVE_EDGE = 480, MAX_SOURCE = 3600;
+
+const state = { inks:['fluopink','blue'], density:[100,100], paper:PAPERS[0][1], screen:'grain', size:6, misreg:5,
+  wear:35, paperTex:50, inkSoak:50, machines:[], machineAmt:50, machineFlip:true, bright:0, contrast:10, sat:0, border:true, seed:7, view:'print', strength:100, crop:{aspect:'orig', zoom:100, x:0, y:0, swap:false} };
+
+/* ============ Riso engine ============ */
+const hex = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16)/255);
+const lum = (r,g,b) => 0.299*r + 0.587*g + 0.114*b;
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+function rng(seed){ return () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed>>>15, 1|seed);
+  t = t + Math.imul(t ^ t>>>7, 61|t) ^ t; return ((t ^ t>>>14)>>>0) / 4294967296; }; }
+
+/* Blue-noise tile for the grain screen: repeatedly high-pass white noise, then re-rank. */
+const BLUE = (() => {
+  const N = 64, n = N*N, r = rng(1234);
+  let v = Float32Array.from({length:n}, r);
+  const order = Array.from({length:n}, (_,i) => i);
+  for (let it = 0; it < 6; it++){
+    const hp = new Float32Array(n);
+    for (let y=0;y<N;y++) for (let x=0;x<N;x++){
+      let s = 0, w = 0;
+      for (let j=-2;j<=2;j++) for (let i=-2;i<=2;i++){
+        const k = Math.exp(-(i*i+j*j)/3);
+        s += k * v[((y+j+N)%N)*N + (x+i+N)%N]; w += k;
+      }
+      hp[y*N+x] = v[y*N+x] - s/w;
+    }
+    order.sort((a,b) => hp[a]-hp[b]);
+    order.forEach((idx,rank) => v[idx] = (rank+0.5)/n);
+  }
+  return v;
+})();
+
+/* Smooth value noise for uneven ink coverage. */
+const NOISE = (() => Float32Array.from({length:256*256}, rng(99)))();
+function vnoise(x,y){
+  const xi = Math.floor(x), yi = Math.floor(y), fx = x-xi, fy = y-yi;
+  const a = (yi&255)*256, b = ((yi+1)&255)*256, c = xi&255, d = (xi+1)&255;
+  const top = NOISE[a+c] + (NOISE[a+d]-NOISE[a+c])*fx;
+  const bot = NOISE[b+c] + (NOISE[b+d]-NOISE[b+c])*fx;
+  return top + (bot-top)*fy;
+}
+
+/* Dot screen thresholds, remapped so printed area matches the requested tone. */
+const DOT_LUT = (() => {
+  const S = 1024, M = 256, hist = new Float32Array(S);
+  for (let y=0;y<M;y++) for (let x=0;x<M;x++){
+    const s = Math.cos(2*Math.PI*(x+0.5)/M) + Math.cos(2*Math.PI*(y+0.5)/M);
+    hist[Math.round((s+2)/4*(S-1))]++;
+  }
+  const lut = new Float32Array(S); let above = 0;
+  for (let i=S-1;i>=0;i--){ lut[i] = (above + hist[i]/2)/(M*M); above += hist[i]; }
+  return lut;
+})();
+const COS = Float32Array.from({length:1024}, (_,i) => Math.cos(2*Math.PI*i/1024));
+
+/* Colour separation: for a grid of RGB colours, find how much of each ink
+   best reproduces it when the inks multiply over the paper. */
+const GRID = 17;
+function buildLUT(inkIds, paperHex, G = GRID){
+  const P = hex(paperHex), N = inkIds.length;
+  const absorb = inkIds.map(id => hex(inkHex(id)).map(c => OPACITY*(1-c)));
+  const all = [0,1,2].map(c => absorb.reduce((v,a) => v*(1-a[c]), P[c]));
+  const yDark = lum(...all), yPaper = lum(...P);
+  const wL = N === 1 ? 60 : 4;
+  const lut = new Float32Array(G**3 * N), d = new Float64Array(N);
+  let tr, tg, tb;
+  const error = () => {
+    let r = P[0], g = P[1], b = P[2], total = 0;
+    for (let i=0;i<N;i++){ const a = absorb[i], k = d[i]; r *= 1-k*a[0]; g *= 1-k*a[1]; b *= 1-k*a[2]; total += k*k; }
+    const y = lum(r,g,b), ty = lum(tr,tg,tb);
+    const dy = y-ty, cr = (r-y)-(tr-ty), cb = (b-y)-(tb-ty);
+    return wL*dy*dy + cr*cr + cb*cb + 0.004*total;
+  };
+  let o = 0;
+  for (let ri=0;ri<G;ri++) for (let gi=0;gi<G;gi++) for (let bi=0;bi<G;bi++){
+    const c = [ri/(G-1), gi/(G-1), bi/(G-1)], y = lum(...c);
+    // Squeeze the photo's tonal range into what these inks and paper can print.
+    const ty = yDark + y*(yPaper-yDark);
+    [tr,tg,tb] = c.map((v,k) => ty + (v-y) + (P[k]-yPaper)*y);
+    let best = Infinity; const bestD = new Float64Array(N);
+    for (const start of [0, 1-y, 1]){
+      d.fill(start);
+      let e = error();
+      for (let step = 0.25; step > 0.004; step /= 2){
+        let moved = true, guard = 0;
+        while (moved && guard++ < 12){
+          moved = false;
+          for (let i=0;i<N;i++) for (const dir of [step,-step]){
+            const old = d[i], next = clamp01(old+dir);
+            if (next === old) continue;
+            d[i] = next; const e2 = error();
+            if (e2 < e - 1e-9){ e = e2; moved = true; } else d[i] = old;
+          }
+        }
+      }
+      if (e < best){ best = e; bestD.set(d); }
+    }
+    for (let i=0;i<N;i++) lut[o++] = bestD[i];
+  }
+  lut.grid = G;
+  return lut;
+}
+
+/* Turn RGBA pixels into one 0-255 density plane per ink. */
+function separate(img, lut, N, bright, contrast, sat = 0){
+  const {data, width, height} = img, n = width*height, G = lut.grid, ks = 1 + sat/50;
+  const k = (100+contrast*1.4)/100, pos = new Float32Array(256);
+  for (let i=0;i<256;i++) pos[i] = clamp01((i/255-0.5)*k + 0.5 + bright/160) * (G-1);
+  const planes = Array.from({length:N}, () => new Uint8Array(n));
+  const sr = G*G*N, sg = G*N, sb = N;
+  for (let p=0;p<n;p++){
+    let R = data[p*4], Gc = data[p*4+1], B = data[p*4+2];
+    if (sat){                                   // push colours away from (or toward) their grey
+      const y = 0.299*R + 0.587*Gc + 0.114*B;
+      R = Math.min(255, Math.max(0, y + (R-y)*ks + 0.5))|0; Gc = Math.min(255, Math.max(0, y + (Gc-y)*ks + 0.5))|0; B = Math.min(255, Math.max(0, y + (B-y)*ks + 0.5))|0;
+    }
+    const r = pos[R], g = pos[Gc], b = pos[B];
+    const r0 = Math.min(r|0, G-2), g0 = Math.min(g|0, G-2), b0 = Math.min(b|0, G-2);
+    const fr = r-r0, fg = g-g0, fb = b-b0, base = r0*sr + g0*sg + b0*sb;
+    for (let i=0;i<N;i++){
+      const q = base+i;
+      const a = lut[q] + (lut[q+sb]-lut[q])*fb;
+      const c = lut[q+sg] + (lut[q+sg+sb]-lut[q+sg])*fb;
+      const e = lut[q+sr] + (lut[q+sr+sb]-lut[q+sr])*fb;
+      const h = lut[q+sr+sg] + (lut[q+sr+sg+sb]-lut[q+sr+sg])*fb;
+      const lo = a + (c-a)*fg, hi = e + (h-e)*fg;
+      planes[i][p] = (lo + (hi-lo)*fr)*255 + 0.5;
+    }
+  }
+  return planes;
+}
+
+/* Screen one ink layer into per-pixel coverage (0-1) and hand each value to put(). */
+/* Animation: opt.grainSeed re-draws the grain separately from where the inks sit, and opt.anim[i].off places
+   ink i directly (in thousandths of the picture's long edge). A still print uses neither and looks as it always has. */
+function screenLayer(plane, w, h, W, H, margin, i, opt, plate, put){
+  const edge = Math.max(w,h), r = rng((opt.grainSeed ?? opt.seed)*31 + i*977), ro = opt.grainSeed === undefined ? r : rng(opt.seed*31 + i*977);
+  const amt = plate ? 0 : opt.misreg*edge/1000;
+  let dx = (ro()*2-1)*amt, dy = (ro()*2-1)*amt;
+  const rot = plate ? 0 : (ro()*2-1)*opt.misreg*0.0004;
+  if (ro !== r){ r(); r(); r(); }                 // so the grain matches a still print made with that seed
+  const an = !plate && opt.anim && opt.anim[i];
+  if (an && an.off){ dx = an.off[0]*edge/1000; dy = an.off[1]*edge/1000; }
+  if (an && an.pan){ dx += an.pan[0]*edge/1000; dy += an.pan[1]*edge/1000; }
+  const zs = an && an.scale ? an.scale : 1;        // depth: this layer floats nearer the camera, its grain travelling with it
+  const cos = Math.cos(rot), sin = Math.sin(rot), cx = W/2, cy = H/2;
+  const wear = plate ? 0 : opt.wear/100;
+  const grain = Math.max(1, opt.size*edge/6500), cell = Math.max(2.2, opt.size*edge/1700);   // finer dots and grain
+  const ang = ANGLES[i%4]*Math.PI/180, ua = Math.cos(ang)/cell, ub = Math.sin(ang)/cell;
+  const soft = Math.min(0.6, 1.8/cell), mode = opt.screen;
+  const ox = (r()*64)|0, oy = (r()*64)|0, nx = r()*256, ny = r()*256;
+  const wf = 1/(cell*5), warp = cell*0.55, clump = 260/edge, hx = (r()*256)|0, hy = (r()*256)|0;   // hand-made unevenness
+  const mott = 90/edge, fine = 420/edge, dens = (opt.density?.[i] ?? 100)/255/100;   // the drum's density dial
+  for (let y=0;y<H;y++){
+    for (let x=0;x<W;x++){
+      // Position of this paper pixel on the (shifted, slightly rotated) plate
+      let sx = (cos*(x-cx) + sin*(y-cy))/zs + cx - dx;
+      let sy = (-sin*(x-cx) + cos*(y-cy))/zs + cy - dy;
+      const px = Math.floor(sx - margin + 0.5), py = Math.floor(sy - margin + 0.5);
+      if (px < 0 || py < 0 || px >= w || py >= h) continue;
+      const d = Math.min(1, plane[py*w+px]*dens);
+      if (d < 0.004) continue;
+      let v;
+      if (mode === 'smooth') v = d;
+      else if (mode === 'solid'){              // line mode: a hard threshold with a slightly ragged edge
+        const t = 0.5 + (BLUE[((((sy/grain)|0)+oy)&63)*64 + ((((sx/grain)|0)+ox)&63)] - 0.5)*0.14;
+        v = clamp01((d - t)/0.04 + 0.5);
+      } else {
+        let t, s = soft;
+        // Ink never lands evenly: clumps of heavier and lighter ink, and a little pixel-level scatter
+        const lump = vnoise(sx*clump+ny, sy*clump+nx) - 0.5, spit = NOISE[(((py+hy)*7)&255)*256 + ((px*3+hx)&255)] - 0.5;
+        if (mode === 'grain'){
+          t = BLUE[((((sy/grain)|0)+oy)&63)*64 + ((((sx/grain)|0)+ox)&63)]*0.72 + (spit + 0.5)*0.28 + lump*0.42; s = 0.16;
+        } else {
+          // The screen wobbles a little, so dots drift off their grid and change size
+          const wx = sx + (vnoise(sx*wf+nx, sy*wf)-0.5)*warp, wy = sy + (vnoise(sx*wf, sy*wf+ny)-0.5)*warp;
+          const u = wx*ua + wy*ub, q = wy*ua - wx*ub;
+          if (mode === 'dots'){
+            const c = COS[((u-Math.floor(u))*1024)|0] + COS[((q-Math.floor(q))*1024)|0];
+            t = DOT_LUT[((c+2)*255.75 + 0.5)|0];
+          } else t = Math.abs(q - Math.floor(q) - 0.5)*2;
+          t += lump*0.34 + spit*0.16;
+        }
+        v = clamp01((d*(1+s) - s/2 - t)/s + 0.5);
+      }
+      if (v && mode !== 'smooth') v *= 0.86 + 0.28*vnoise(sx*mott*1.7+nx, sy*mott*1.7+ny);   // the drum inks unevenly, even when new
+      if (wear && v){
+        const blotch = vnoise(sx*mott+nx, sy*mott+ny), speck = vnoise(sx*fine+ny, sy*fine+nx);
+        v *= 1 - wear*(0.38*blotch + 0.22*speck);
+        if (speck > 0.93) v *= 1 - wear;
+      }
+      put(y*W+x, v);
+    }
+  }
+}
+
+/* Compose the finished print, or a single grayscale plate. */
+function renderRiso(planes, w, h, opt, plateIndex = -1){
+  const edge = Math.max(w,h), margin = opt.border ? Math.round(edge*0.055) : 0;
+  const W = w+margin*2, H = h+margin*2, out = new ImageData(W,H), px = out.data;
+  const plate = plateIndex >= 0;
+  const P = plate ? [255,255,255] : hex(opt.paper).map(c => c*255);
+  const sheet = plate ? null : paperSheet(W, H, edge, opt.paperSeed ?? opt.seed, (opt.paperTex ?? 50)/100);
+  for (let y=0,p=0,q=0;y<H;y++) for (let x=0;x<W;x++,p+=4,q++){
+    const tone = sheet ? (0.7 + sheet.tone[q]/637)*(0.8 + sheet.light[q]/637) : 1;   // paper only: the ink sits on top untouched
+    px[p] = P[0]*tone; px[p+1] = P[1]*tone; px[p+2] = P[2]*tone; px[p+3] = 255;
+  }
+  planes.forEach((plane,i) => {
+    if (plate && i !== plateIndex) return;
+    if (!plate && opt.anim && opt.anim[i] && opt.anim[i].on === false) return;      // print run: this ink isn't down yet
+    const a = plate ? [1,1,1] : hex(inkHex(opt.inks[i])).map(c => OPACITY*(1-c));
+    const top = hex(inkHex(opt.inks[i])).map((c,k) => c*P[k]);     // this ink alone on the paper
+    const soak = sheet && sheet.soak, sk = (opt.inkSoak ?? 50)/100*(opt.paperTex ?? 50)/100*0.55/127;
+    screenLayer(plane, w, h, W, H, margin, i, opt, plate, plate ? (at,v) => {
+      const p = at*4; px[p] *= 1-v; px[p+1] *= 1-v; px[p+2] *= 1-v;
+    } : (at,v) => {
+      if (sk) v = Math.min(1.06, v*(1 + soak[at]*sk));       // the ink follows the paper's surface
+      const p = at*4, c = v*COVER;
+      px[p] *= 1-v*a[0]; px[p+1] *= 1-v*a[1]; px[p+2] *= 1-v*a[2];
+      if (i){ px[p] += (top[0]-px[p])*c; px[p+1] += (top[1]-px[p+1])*c; px[p+2] += (top[2]-px[p+2])*c; }
+    });
+  });
+  return out;
+}
+
+/* Uncoated paper: cloudy fibre formation, loose fibres, fine tooth and the odd fleck.
+   Sized to the print, and fixed by the seed so it stays put in loops. */
+let sheetKey = '', sheetVal = null;
+function paperSheet(W, H, edge, seed, amt){
+  const key = [W, H, seed, amt].join();
+  if (key === sheetKey) return sheetVal;
+  const n = W*H, ht = new Float32Array(n), tone = new Uint8Array(n), soak = new Int8Array(n), light = new Uint8Array(n);   // bytes, so big exports fit in memory
+  const r = rng(seed*13 + 5), k = edge/1000, ox = r()*256, oy = r()*256;
+  // formation: the cloudy look-through of matted fibre, at three scales
+  const f1 = 30/edge, f2 = 95/edge, f3 = 320/edge;
+  for (let y=0,q=0;y<H;y++) for (let x=0;x<W;x++,q++){
+    ht[q] = 0.5*(vnoise(x*f1+ox, y*f1+oy)-0.5) + 0.3*(vnoise(x*f2+oy, y*f2+ox)-0.5) + 0.2*(vnoise(x*f3+ox*0.5, y*f3+oy*0.5)-0.5);
+  }
+  // loose fibres: short, thin, slightly curved strokes lying mostly with the grain
+  const fib = new Float32Array(n), count = Math.round(n/(110*k*k)*Math.max(0.3, amt));
+  for (let j=0;j<count;j++){
+    let x = r()*W, y = r()*H, a = (r()-0.5)*1.4 + (r() < 0.3 ? Math.PI/2 : 0), bend = (r()-0.5)*0.08;
+    const len = (3 + r()*r()*16)*k, s = (r() < 0.82 ? 1 : -1.4)*(0.4 + r()*0.6);
+    for (let t=0;t<len;t+=0.7){
+      const xi = x|0, yi = y|0;
+      if (xi >= 0 && yi >= 0 && xi < W && yi < H) fib[yi*W+xi] += s;
+      x += Math.cos(a)*0.7; y += Math.sin(a)*0.7; a += bend*0.7/k;
+    }
+  }
+  // the odd fleck of dark fibre or bark, as in recycled stock
+  const flecks = Math.round(n/(9000*k*k)*amt);
+  for (let j=0;j<flecks;j++){
+    const x = (r()*W)|0, y = (r()*H)|0, rad = Math.max(0.6, (0.4 + r()*r()*1.4)*k), dark = 0.25 + r()*0.45;
+    for (let yy=Math.floor(y-rad); yy<=y+rad; yy++) for (let xx=Math.floor(x-rad); xx<=x+rad; xx++){
+      if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+      const d = Math.hypot((xx-x)/rad, (yy-y)/rad); if (d < 1) fib[yy*W+xx] -= dark*(1-d)*6;
+    }
+  }
+  for (let y=0,q=0;y<H;y++) for (let x=0;x<W;x++,q++){
+    const fine = NOISE[(((y+(oy|0))*7)&255)*256 + ((x*3+(ox|0)+y)&255)] - 0.5;
+    const fb = Math.max(-1.5, Math.min(1, fib[q]));
+    ht[q] += 0.35*fine + 0.22*fb;
+    const tn = 1 - amt*(0.025 - 0.11*ht[q] + 0.09*fine) + amt*0.028*Math.min(0, fb)*2.2 + amt*0.012*Math.max(0, fb);
+    tone[q] = Math.round((Math.min(1.1, Math.max(0.7, tn)) - 0.7)*637);
+    // how ink takes here: pools in hollows, thins over ridges and pale fibres, darkens along dark fibres
+    soak[q] = Math.round(Math.max(-1, Math.min(1, -ht[q]*1.6 - Math.max(0, fb)*0.4 - Math.min(0, fb)*0.25 + fine*0.25))*127);
+  }
+  // light from the top left picks out the tooth and fibres
+  for (let y=0,q=0;y<H;y++) for (let x=0;x<W;x++,q++){
+    const a = ht[q - (x > 0 ? 1 : 0) - (y > 0 ? W : 0)], b = ht[q + (x < W-1 ? 1 : 0) + (y < H-1 ? W : 0)];
+    light[q] = Math.round((Math.min(1.2, Math.max(0.8, 1 + amt*0.14*(a - b))) - 0.8)*637);
+  }
+  sheetKey = key; sheetVal = {tone, light, soak};
+  return sheetVal;
+}
+
+
+/* Blend a finished print back toward the original photo; the picture sits centred in its margin. */
+function applyStrength(res, img, strength){
+  if (strength >= 100) return res;
+  const k = strength/100, W = res.width, ox = (W-img.width)>>1, oy = (res.height-img.height)>>1, d = res.data, o = img.data;
+  for (let y=0;y<img.height;y++) for (let x=0;x<img.width;x++){
+    const i = ((y+oy)*W + x+ox)*4, j = (y*img.width + x)*4;
+    d[i] = o[j] + (d[i]-o[j])*k; d[i+1] = o[j+1] + (d[i+1]-o[j+1])*k; d[i+2] = o[j+2] + (d[i+2]-o[j+2])*k;
+  }
+  return res;
+}
+
+/* One entry point for preview, thumbnails, viewfinder and export.
+   job = {img, s: settings, plate, border, strength, fast, sepKey} */
+let lutKey = '', lutVal = null, sepKey = '', sepVal = null;
+function getLUT(inks, paper, grid){
+  const key = inks.join() + paper + '|' + grid;
+  if (lutKey !== key){ lutKey = key; lutVal = buildLUT(inks, paper, grid); }
+  return lutVal;
+}
+/* Suggest inks: how closely can a set of inks reproduce a list of weighted colours on this paper? Lower is better. */
+function inkFitError(ids, paperHex, samples){
+  const P = hex(paperHex), N = ids.length, absorb = ids.map(id => hex(inkHex(id)).map(c => OPACITY*(1-c))), d = new Float64Array(N);
+  let tr, tg, tb, total = 0;
+  const err = () => {
+    let r = P[0], g = P[1], b = P[2];
+    for (let i=0;i<N;i++){ const a = absorb[i], k = d[i]; r *= 1-k*a[0]; g *= 1-k*a[1]; b *= 1-k*a[2]; }
+    const y = lum(r,g,b), ty = lum(tr,tg,tb), dy = y-ty, cr = (r-y)-(tr-ty), cb = (b-y)-(tb-ty);
+    return 2*dy*dy + cr*cr + cb*cb;
+  };
+  for (const [r, g, b, w] of samples){
+    tr = r*P[0]; tg = g*P[1]; tb = b*P[2];      // the photo's white becomes the paper
+    d.fill(0.5); let e = err();
+    for (let step = 0.25; step > 0.01; step /= 2){
+      let moved = true, guard = 0;
+      while (moved && guard++ < 6){
+        moved = false;
+        for (let i=0;i<N;i++) for (const dir of [step,-step]){
+          const old = d[i], next = clamp01(old+dir);
+          if (next === old) continue;
+          d[i] = next; const e2 = err();
+          if (e2 < e - 1e-9){ e = e2; moved = true; } else d[i] = old;
+        }
+      }
+    }
+    total += e*w;
+  }
+  return total;
+}
+/* Try every pair of inks, then add a third to the best pairs; keep the third only if it clearly helps. */
+function suggestInks({samples, paper}){
+  const ids = Object.keys(INKS), memo = new Map();
+  const fit = set => { const k = set.join(); if (!memo.has(k)) memo.set(k, inkFitError(set, paper, samples)); return memo.get(k); };
+  const pairs = [];
+  for (let i=0;i<ids.length;i++) for (let j=i+1;j<ids.length;j++) pairs.push([ids[i], ids[j]]);
+  pairs.sort((a,b) => fit(a) - fit(b));
+  let best = pairs[0], three = null;
+  for (const p of pairs.slice(0,6)) for (const id of ids) if (!p.includes(id)){
+    const t = [...p, id];
+    if (!three || fit(t) < fit(three)) three = t;
+  }
+  if (three && fit(three) < fit(best)*0.8) best = three;
+  return best.sort((a,b) => lum(...hex(INKS[b][1])) - lum(...hex(INKS[a][1])));   // light inks print first
+}
+function renderJob(j){
+  const s = j.s, img = j.img, plate = j.plate ?? -1;
+  const border = j.border ?? s.border, strength = j.strength ?? s.strength;
+  const lut = getLUT(s.inks, s.paper, j.fast ? 9 : GRID);       // a coarse separation keeps colour dragging smooth
+  let planes;
+  if (j.sepKey){                                                 // the preview keeps its separation, so texture sliders stay quick
+    const key = [j.sepKey, lut.grid, s.inks, s.paper, s.bright, s.contrast, s.sat].join('|');
+    if (sepKey !== key){ sepKey = key; sepVal = separate(img, lut, s.inks.length, s.bright, s.contrast, s.sat); }
+    planes = sepVal;
+  } else planes = separate(img, lut, s.inks.length, s.bright, s.contrast, s.sat);
+  return applyStrength(renderRiso(planes, img.width, img.height, {...s, border}, plate), img, plate < 0 ? strength : 100);
+}
+</script>
+
+<script>
+'use strict';
+/* ============ App ============ */
+const $ = id => document.getElementById(id);
+const out = $('out'), live = $('live'), status = $('status');
+const say = msg => status.textContent = msg;
+/* Errors from the recorder or the save step can arrive while nothing is waiting for them. Catch those too, and show
+   their real reason in the status line instead of an unreadable "[object Object]". */
+const describeError = err => {
+  if (!err) return 'unknown error';
+  if (typeof err === 'string') return err;
+  const bits = [err.name !== 'Error' && err.name, err.code, err.message].filter(v => v && typeof v !== 'object');
+  if (bits.length) return [...new Set(bits)].join(': ');
+  try { return JSON.stringify(err).slice(0, 160); } catch { return String(err); }
+};
+addEventListener('unhandledrejection', e => { e.preventDefault(); console.error(e.reason); say('Something went wrong (' + describeError(e.reason) + '). Try again, or save a GIF.'); });
+
+let source = null, fileStem = 'sample', baseCache = {id:0}, sourceId = 0, inkDragging = false;
+
+function scaled(src, edge, mirror = false){
+  const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height, k = edge/Math.max(sw,sh);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(sw*k)); c.height = Math.max(1, Math.round(sh*k));
+  const g = c.getContext('2d', {willReadFrequently:true});
+  g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height);
+  if (mirror){ g.translate(c.width, 0); g.scale(-1, 1); }
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return g.getImageData(0,0,c.width,c.height);
+}
+function paint(canvas, img){
+  if (canvas.width !== img.width || canvas.height !== img.height){ canvas.width = img.width; canvas.height = img.height; }
+  canvas.getContext('2d').putImageData(img,0,0);
+}
+/* A copy of the settings that the renderer needs, so a job is unaffected by later changes. */
+const jobFor = (extra = {}) => ({...extra, s:{
+  inks:[...state.inks], density:[...state.density], sat:state.sat, paper:state.paper, paperTex:state.paperTex, inkSoak:state.inkSoak, screen:state.screen, size:state.size, misreg:state.misreg, wear:state.wear,
+  bright:state.bright, contrast:state.contrast, border:state.border, strength:state.strength, seed:state.seed, paperSeed:state.seed }});
+const methodName = id => (SCREENS.find(m => m[0] === id) || SCREENS[0])[1];
+
+/* ---------- Background rendering ---------- */
+/* The worker is built from the engine script above. If the page can't start one (some embedded viewers block it),
+   everything renders on the page as before. */
+const WORKER_GLUE = `
+const images = {};
+onmessage = e => {
+  const m = e.data;
+  if (m.ping) return postMessage({pong:true});
+  try {
+    if (m.suggest) return postMessage({n:m.n, result:suggestInks(m.suggest)});
+    if (m.img && m.slot) images[m.slot] = m.img;
+    const out = renderJob({...m.job, img: m.slot ? images[m.slot] : m.img});
+    postMessage({n:m.n, w:out.width, h:out.height, buf:out.data.buffer}, [out.data.buffer]);
+  } catch (err){ postMessage({n:m.n, error:String(err && err.message || err)}); }
+};`;
+let worker = null, jobN = 0, sentImg = {};
+const pending = new Map();
+function dropWorker(){
+  worker?.terminate(); worker = null; sentImg = {};
+  for (const {no} of pending.values()) no(new Error('worker'));
+  pending.clear();
+}
+const workerReady = new Promise(resolve => {
+  try {
+    const url = URL.createObjectURL(new Blob([$('engine').textContent, WORKER_GLUE], {type:'text/javascript'}));
+    const w = new Worker(url);
+    const t = setTimeout(() => { w.terminate(); resolve(); }, 2500);
+    w.onerror = () => { clearTimeout(t); if (worker === w) dropWorker(); else w.terminate(); resolve(); };
+    w.onmessage = e => {
+      if (e.data.pong){ clearTimeout(t); worker = w; URL.revokeObjectURL(url); resolve(); return; }
+      const job = pending.get(e.data.n); if (!job) return;
+      pending.delete(e.data.n);
+      if (e.data.error) job.no(new Error(e.data.error));
+      else if ('result' in e.data) job.ok(e.data.result);
+      else job.ok(new ImageData(new Uint8ClampedArray(e.data.buf), e.data.w, e.data.h));
+    };
+    w.postMessage({ping:true});
+  } catch { resolve(); }
+});
+/* slot lets the worker keep a picture between jobs (the preview image), so it is only sent when it changes. */
+async function renderAsync(job, img, slot, slotId){
+  await workerReady;
+  if (!worker) return renderJob({...job, img});
+  try {
+    return await new Promise((ok, no) => {
+      const n = ++jobN, msg = {n, job};
+      if (slot){ msg.slot = slot; if (sentImg[slot] !== slotId){ msg.img = img; sentImg[slot] = slotId; } }
+      else msg.img = img;
+      pending.set(n, {ok, no}); worker.postMessage(msg);
+    });
+  } catch (err){
+    if (err.message !== 'worker') throw err;
+    return renderJob({...job, img});        // the worker died: finish this one on the page
+  }
+}
+/* Any other job for the worker (ink suggestions); falls back to the page. */
+async function callWorker(msg, fallback){
+  await workerReady;
+  if (!worker) return fallback();
+  try { return await new Promise((ok, no) => { const n = ++jobN; pending.set(n, {ok, no}); worker.postMessage({...msg, n}); }); }
+  catch (err){ if (err.message !== 'worker') throw err; return fallback(); }
+}
+let busyN = 0;
+const busy = on => { busyN = Math.max(0, busyN + (on ? 1 : -1)); $('busy').hidden = !busyN; };
+
+const plateView = () => /^\d$/.test(state.view) ? +state.view : -1;
+/* Only one preview render runs at a time; changes made meanwhile are drawn once it finishes. */
+let drawing = false, redraw = false, dragCache = {id:0};
+async function draw(){
+  if (!source) return;
+  if (anim.on && state.view === 'print' && !stream){ animSoon(); return; }
+  stopPlayback();
+  if (drawing){ redraw = true; return; }
+  drawing = true;
+  let shown = false;
+  const slow = setTimeout(() => { shown = true; busy(true); }, 200);
+  try {
+    do {
+      redraw = false;
+      const edge = Math.min(PREVIEW_EDGE, Math.max(source.width, source.height));
+      if (baseCache.id !== sourceId) baseCache = {id:sourceId, img:scaled(source, edge)};
+      const img = baseCache.img;
+      if (state.view === 'original'){ paint(out, img); continue; }
+      const quick = inkDragging && lastRes && state.view !== 'compare';
+      if (quick){                            // while a colour is being dragged, print at half size and stretch it
+        if (dragCache.id !== sourceId) dragCache = {id:sourceId, img:scaled(source, Math.round(edge/2))};
+        const res = await renderAsync(jobFor({plate:plateView(), fast:true, sepKey:'d'+sourceId}), dragCache.img, 'drag', sourceId);
+        if (redraw) continue;
+        const tmp = el('canvas'); paint(tmp, res);
+        const g = out.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(tmp, 0, 0, out.width, out.height);
+        continue;
+      }
+      let res = await renderAsync(jobFor({plate:plateView(), sepKey:'p'+sourceId}),
+        img, 'preview', sourceId);
+      if (plateView() < 0 && state.machines.length && !redraw) res = applyMachines(res, state.machines, paperRGB(), state.machineAmt);
+      if (redraw) continue;                  // settings moved on while this was rendering
+      lastRes = res; lastImg = img;
+      if (state.view === 'compare') paintCompare(); else paint(out, res);
+    } while (redraw);
+  } catch (err){ console.error(err); say('That effect couldn’t be drawn. Try another image or filter.'); }
+  finally { clearTimeout(slow); if (shown) busy(false); drawing = false; }
+}
+let queued = false;
+function refresh(){
+  if (queued) return; queued = true;
+  requestAnimationFrame(() => { queued = false; draw(); });
+}
+
+/* ---------- Filter picker with thumbnails ---------- */
+const thumbs = {};
+let thumbRun = 0, thumbKeys = {};
+function buildFilters(){
+  $('filters').replaceChildren(...SCREENS.map(([id, name, about]) => {
+    thumbs[id] = el('canvas', {width:150, height:100});
+    const b = el('button', {type:'button', className:'filter', title:about, onclick:() => pickMethod(id)}, thumbs[id], el('span', {textContent:name}));
+    b.dataset.method = id; return b;
+  }));
+}
+const stepMethod = d => { const ids = SCREENS.map(m => m[0]); pickMethod(ids[(ids.indexOf(state.screen) + d + ids.length) % ids.length]); };
+function pickMethod(id){
+  state.screen = id; if (state.view !== 'compare') state.view = 'print';
+  zoomTo(1); changed();
+  say(SCREENS.find(m => m[0] === id)[2]);
+}
+/* Each thumbnail shows one method with the current inks, and only redraws when the settings it uses change. */
+const thumbKey = () => JSON.stringify([sourceId, state.bright, state.contrast, state.sat, state.seed, state.border, state.inks, state.density, state.paper, state.paperTex, state.inkSoak, state.size, state.misreg, state.wear]);
+async function drawThumbs(){
+  if (!source) return;
+  const run = ++thumbRun;
+  await new Promise(r => setTimeout(r, 150));
+  if (run !== thumbRun) return;
+  const key = thumbKey(), ids = SCREENS.map(m => m[0]).filter(id => thumbKeys[id] !== key);
+  if (!ids.length) return;
+  const img = scaled(source, 260);
+  for (const id of ids){
+    try {
+      const job = jobFor({strength:100}); job.s.screen = id;
+      const res = await renderAsync(job, img, 'thumb', sourceId);
+      if (run !== thumbRun) return;
+      paint(thumbs[id], res); thumbKeys[id] = key;
+    } catch (err){ console.error(err); }
+    await new Promise(r => setTimeout(r, 10));      // let the page breathe between thumbnails
+  }
+}
+
+/* ---------- Controls ---------- */
+function el(tag, props = {}, ...kids){ const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; }
+function dot(color){ const s = el('span', {className:'dot'}); s.style.background = color; return s; }
+function toggle(label, on, click){ const b = el('button', {type:'button', textContent:label, onclick:click}); b.setAttribute('aria-pressed', on); return b; }
+
+/* On phones the view tabs scroll sideways: fade the edge while there are more tabs to see. */
+function viewsFade(){ const v = $('views'); v.classList.toggle('more', v.scrollLeft + v.clientWidth < v.scrollWidth - 2); }
+function buildUI(){
+  buildMachineUI(); if (typeof buildAnimUI === 'function') buildAnimUI();
+  const focused = document.activeElement?.dataset?.key;
+  $('presets').replaceChildren(...PRESETS.map(([name, inks]) => {
+    const b = toggle('', inks.join() === state.inks.join(), () => { state.inks = [...inks]; state.density = inks.map(() => 100); state.view = 'print'; changed(); });
+    b.className = 'preset'; b.dataset.key = 'preset'+name;
+    const dots = el('span', {className:'dots'}, ...inks.map(i => dot(INKS[i][1])));
+    b.append(dots, name); return b;
+  }));
+  state.density = state.inks.map((_, i) => state.density[i] ?? 100);     // one density per ink
+  $('slots').replaceChildren(...state.inks.map((id, i) => {
+    const sel = el('select', {onchange: e => { state.inks[i] = e.target.value === 'custom' ? inkHex(state.inks[i]) : e.target.value; changed(); }});
+    sel.setAttribute('aria-label', `Ink ${i+1}`); sel.dataset.key = 'ink'+i;
+    for (const [key,[name]] of Object.entries(INKS))
+      sel.append(el('option', {value:key, textContent:name, selected:key===id, disabled:key!==id && state.inks.includes(key)}));
+    sel.append(el('option', {value:'custom', textContent:'Custom colour', selected:isHex(id)}));
+    const pickColour = el('input', {type:'color', className:'inkpick', value:inkHex(id)});
+    pickColour.setAttribute('aria-label', `Ink ${i+1} colour`);
+    pickColour.addEventListener('input', e => { state.inks[i] = e.target.value; sel.value = 'custom'; inkDragging = true; refresh(); });
+    pickColour.addEventListener('change', e => { state.inks[i] = e.target.value; inkDragging = false; changed(); });
+    const row = el('div', {className:'slot'}, pickColour, sel);
+    if (state.inks.length > 1) row.append(el('button', {type:'button', textContent:'Remove', onclick:() => { state.inks.splice(i,1); state.density.splice(i,1); state.view='print'; changed(); }}));
+    const dens = el('input', {type:'range', min:50, max:150, step:5, value:state.density[i]}), shown = el('output', {textContent:state.density[i]+'%'});
+    dens.setAttribute('aria-label', `${inkName(id)} density`); dens.dataset.key = 'dens'+i;
+    dens.addEventListener('input', () => { state.density[i] = +dens.value; shown.textContent = dens.value+'%'; refresh(); });
+    dens.addEventListener('change', () => { drawThumbs(); commit(); });
+    const mover = (j, text, label) => {
+      const b = el('button', {type:'button', className:'mini', textContent:text, disabled: j < 0 || j >= state.inks.length, onclick:() => moveInk(i, j)});
+      b.setAttribute('aria-label', `${label}: ${inkName(id)}`); b.dataset.key = text+i; return b;
+    };
+    return el('div', {className:'ink'}, row, el('div', {className:'dens'}, el('span', {textContent:'Density'}), dens, shown,
+      mover(i-1, '↑', 'Print earlier'), mover(i+1, '↓', 'Print later')));
+  }));
+  $('addInk').disabled = state.inks.length >= 4;
+  const customPaper = !PAPERS.some(p => p[1] === state.paper);
+  if (customPaper) lastCustomPaper = state.paper;
+  const pp = el('input', {type:'color', className:'inkpick paperpick' + (customPaper ? ' on' : ''), value:lastCustomPaper, title:'Custom paper colour'});
+  pp.setAttribute('aria-label', 'Custom paper colour'); pp.dataset.key = 'paperCustom';
+  pp.addEventListener('input', e => { state.paper = lastCustomPaper = e.target.value; inkDragging = true; refresh(); });
+  pp.addEventListener('change', e => { state.paper = lastCustomPaper = e.target.value; inkDragging = false; changed(); });
+  $('papers').replaceChildren(...PAPERS.map(([name,color]) => {
+    const b = toggle('', state.paper===color, () => { state.paper = color; changed(); });
+    b.className = 'paper'; b.style.background = color; b.title = name; b.dataset.key = 'paper'+name; b.setAttribute('aria-label', name+' paper'); return b;
+  }), pp);
+  const views = [['print','Result'], ['compare','Compare'], ['original','Original'], ...state.inks.map((id,i) => [String(i), inkName(id)+' plate'])];
+  $('views').replaceChildren(...views.map(([id,name]) => { const b = toggle(name, state.view===id, () => { state.view = id; changed(); }); b.dataset.key = 'view'+id; return b; }));
+  viewsFade();
+  $('saveBtn').textContent = plateView() < 0 ? 'Save image' : `Save ${inkName(state.inks[plateView()])} plate`;
+  for (const b of $('filters').children) b.setAttribute('aria-pressed', b.dataset.method === state.screen);
+  const strip = $('filters'), cur = strip.querySelector('[aria-pressed="true"]');
+  if (cur && (cur.offsetLeft < strip.scrollLeft || cur.offsetLeft + cur.offsetWidth > strip.scrollLeft + strip.clientWidth))
+    strip.scrollLeft = cur.offsetLeft - 8;
+  $('scroller').classList.toggle('compare', state.view === 'compare');
+  buildCrop();
+  $('size').disabled = state.screen === 'smooth' || state.screen === 'solid';
+  if (focused) document.querySelector(`[data-key="${focused}"]`)?.focus();
+}
+function changed(){ buildUI(); refresh(); drawThumbs(); commit(); }
+let lastCustomPaper = '#cfe0e6';      // a pale blue stock until someone picks their own
+function moveInk(i, j){
+  for (const list of [state.inks, state.density]) [list[i], list[j]] = [list[j], list[i]];
+  if (state.view === String(i)) state.view = String(j); else if (state.view === String(j)) state.view = String(i);
+  changed();
+  say(`Print order: ${state.inks.map(inkName).join(', then ')}.`);
+}
+
+
+const SLIDERS = ['size','misreg','wear','paperTex','inkSoak','machineAmt','bright','contrast','sat','strength'];
+for (const id of SLIDERS){
+  const input = $(id), show = () => input.nextElementSibling.textContent = input.value;
+  input.value = state[id]; show();
+  input.addEventListener('input', () => { state[id] = +input.value; show(); refresh(); });
+  input.addEventListener('change', () => { drawThumbs(); commit(); });
+}
+$('border').addEventListener('change', e => { state.border = e.target.checked; $('borderNote').hidden = state.border; refresh(); drawThumbs(); commit(); });
+$('reshuffle').onclick = () => { state.seed++; state.view = 'print'; changed(); };
+$('addInk').onclick = () => {
+  const next = ['yellow','blue','fluopink','black',...Object.keys(INKS)].find(k => !state.inks.includes(k));
+  state.inks.push(next); state.density.push(100); changed();
+};
+
+/* ---------- Pinned print on phones ---------- */
+/* Controls reached by keyboard or "next field" shouldn't scroll up underneath the pinned print. */
+const pinEl = $('pin');
+const padForPin = () => { document.documentElement.style.scrollPaddingTop =
+  getComputedStyle(pinEl).position === 'sticky' ? pinEl.offsetHeight + 'px' : ''; };
+if (window.ResizeObserver) new ResizeObserver(padForPin).observe(pinEl);
+addEventListener('resize', padForPin);
+addEventListener('resize', viewsFade); $('views').addEventListener('scroll', viewsFade, {passive:true});
+
+/* ---------- Suggest inks for this photo ---------- */
+$('suggestBtn').onclick = async () => {
+  if (!source) return;
+  const btn = $('suggestBtn'); btn.disabled = true; busy(true); say('Testing ink combinations against this photo…');
+  try {
+    // Boil the photo down to a few hundred weighted colours
+    const img = scaled(source, 72), d = img.data, buckets = new Map(), n = d.length/4;
+    for (let p=0;p<d.length;p+=4){
+      const k = (d[p]>>5)*64 + (d[p+1]>>5)*8 + (d[p+2]>>5), b = buckets.get(k) || [0,0,0,0];
+      b[0] += d[p]; b[1] += d[p+1]; b[2] += d[p+2]; b[3]++; buckets.set(k, b);
+    }
+    const samples = [...buckets.values()].map(([r,g,b,c]) => [r/c/255, g/c/255, b/c/255, c/n]);
+    const arg = {samples, paper:state.paper};
+    const inks = await callWorker({suggest:arg}, () => suggestInks(arg));
+    state.inks = inks; state.density = inks.map(() => 100); state.view = 'print'; changed();
+    say(`Suggested ${inks.map(inkName).join(' + ')}: the closest match to this photo on this paper. Undo to go back.`);
+  } catch (err){ console.error(err); say('Couldn’t suggest inks for this photo.'); }
+  btn.disabled = false; busy(false);
+};
+
+/* ---------- Zoom: tap or Z for actual pixels, pinch or Ctrl+scroll for anything between ---------- */
+const scroller = $('scroller');
+let zoom = 1, fitW = 0, gestureAt = 0;
+function zoomTo(s, cx, cy){
+  if (zoom === 1){ fitW = out.getBoundingClientRect().width; if (!fitW) return; }
+  s = Math.min(Math.max(2, 2*out.width/fitW), Math.max(1, s));
+  if (s < 1.04) s = 1;
+  const r = out.getBoundingClientRect(), sr = scroller.getBoundingClientRect();
+  cx ??= sr.left + sr.width/2; cy ??= sr.top + sr.height/2;
+  const fx = (cx - r.left)/r.width, fy = (cy - r.top)/r.height;
+  zoom = s;
+  scroller.classList.toggle('zoom', s > 1);
+  out.style.width = s > 1 ? fitW*s + 'px' : '';
+  if (s > 1){                                   // keep the point under the finger where it was
+    const nr = out.getBoundingClientRect();
+    scroller.scrollLeft += nr.left + fx*nr.width - cx;
+    scroller.scrollTop += nr.top + fy*nr.height - cy;
+  }
+}
+function toggleZoom(cx, cy){
+  if (state.view === 'compare') return;
+  if (zoom > 1) return zoomTo(1);
+  const fit = out.getBoundingClientRect().width;
+  if (fit) zoomTo(Math.max(2, out.width/fit), cx, cy);
+}
+out.onclick = e => { if (Date.now() - gestureAt > 400) toggleZoom(e.clientX, e.clientY); };
+/* Touch: two fingers pinch, one quick sideways swipe changes method (when not zoomed in). */
+let pinch = null, swipe = null;
+const gap = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+scroller.addEventListener('touchstart', e => {
+  if (state.view === 'compare') return;
+  if (e.touches.length === 2){ e.preventDefault(); swipe = null; pinch = {d:gap(...e.touches), z:zoom}; }
+  else if (e.touches.length === 1 && zoom === 1){ const t = e.touches[0]; swipe = {x:t.clientX, y:t.clientY, at:Date.now()}; }
+}, {passive:false});
+scroller.addEventListener('touchmove', e => {
+  if (!pinch || e.touches.length !== 2) return;
+  e.preventDefault();
+  const [a, b] = e.touches;
+  zoomTo(pinch.z*gap(a, b)/pinch.d, (a.clientX + b.clientX)/2, (a.clientY + b.clientY)/2); gestureAt = Date.now();
+}, {passive:false});
+scroller.addEventListener('touchend', e => {
+  if (pinch && e.touches.length < 2){ pinch = null; gestureAt = Date.now(); }
+  if (swipe && !e.touches.length){
+    const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5*Math.abs(dy) && Date.now() - swipe.at < 700){ gestureAt = Date.now(); stepMethod(dx < 0 ? 1 : -1); }
+    swipe = null;
+  }
+});
+scroller.addEventListener('wheel', e => {          // a trackpad pinch arrives as Ctrl+scroll
+  if (!e.ctrlKey || state.view === 'compare') return;
+  e.preventDefault(); zoomTo(zoom*Math.exp(-e.deltaY*0.01), e.clientX, e.clientY);
+}, {passive:false});
+
+/* ---------- Saved looks (kept in this browser when storage is allowed) ---------- */
+const PRESET_KEY = 'riso-camera-looks', GLOBAL_KEYS = ['bright','contrast','sat','strength','border'], RISO_KEYS = ['machines','machineAmt','machineFlip','inks','density','paper','paperTex','inkSoak','screen','size','misreg','wear'];
+/* Looks saved before the app was riso-only may belong to a removed filter; those are skipped. */
+const isRisoLook = s => s && typeof s === 'object' && (s.filter === undefined || s.filter === 'riso');
+let presets = [];
+try { presets = JSON.parse(localStorage.getItem(PRESET_KEY) || '[]'); if (!Array.isArray(presets)) presets = []; } catch { presets = []; }
+const keepPresets = () => { try { localStorage.setItem(PRESET_KEY, JSON.stringify(presets)); } catch {} };
+function syncSliders(){ for (const id of SLIDERS){ const i = $(id); i.value = state[id]; i.nextElementSibling.textContent = i.value; } $('border').checked = state.border; $('borderNote').hidden = state.border; }
+function snapshot(name){
+  const s = {name};
+  for (const k of GLOBAL_KEYS) s[k] = state[k];
+  for (const k of RISO_KEYS) s[k] = Array.isArray(state[k]) ? [...state[k]] : state[k];
+  s.crop = {aspect:state.crop.aspect, swap:state.crop.swap};
+  return s;
+}
+/* Looks can come from storage or from a pasted code, so every value is checked before it is used. */
+const LIMITS = {bright:[-50,50], contrast:[-50,50], sat:[-50,50], strength:[0,100], size:[2,14], misreg:[0,20], wear:[0,100], paperTex:[0,100], inkSoak:[0,100], machineAmt:[0,100], seed:[1,999999]};
+const inRange = (k, v) => Number.isFinite(v) ? Math.min(LIMITS[k][1], Math.max(LIMITS[k][0], Math.round(v))) : state[k];
+function applyPreset(s, quiet = false){
+  if (!isRisoLook(s)) return false;
+  state.view = 'print';
+  for (const k of ['bright','contrast','sat','strength','seed']) state[k] = inRange(k, s[k]);
+  if (s.sat === undefined) state.sat = 0;          // looks saved before the saturation slider existed
+  if (typeof s.border === 'boolean') state.border = s.border;
+  if (Array.isArray(s.inks)){
+    const inks = [...new Set(s.inks.filter(i => typeof i === 'string' && isInk(i)))].slice(0,4);
+    if (inks.length) state.inks = inks;
+  }
+  state.density = state.inks.map((_, i) => { const v = Array.isArray(s.density) ? s.density[i] : NaN; return Number.isFinite(v) ? Math.min(150, Math.max(50, Math.round(v))) : 100; });
+  if (isHex(s.paper)) state.paper = s.paper;
+  if (SCREENS.some(x => x[0] === s.screen)) state.screen = s.screen;
+  for (const k of ['size','misreg','wear']) state[k] = inRange(k, s[k]);
+  state.paperTex = inRange('paperTex', s.paperTex ?? 50);
+  state.inkSoak = inRange('inkSoak', s.inkSoak ?? 50);
+  state.machines = Array.isArray(s.machines) ? MACHINE_ORDER.filter(m => s.machines.includes(m)) : [];
+  state.machineAmt = inRange('machineAmt', s.machineAmt ?? 50);
+  state.machineFlip = s.machineFlip !== false;
+  if (s.crop && ASPECTS.some(a => a[0] === s.crop.aspect) && (s.crop.aspect !== state.crop.aspect || !!s.crop.swap !== state.crop.swap)){
+    state.crop = {...CROP0, aspect:s.crop.aspect, swap:!!s.crop.swap}; applyCrop(); syncCrop();
+  }
+  syncSliders(); changed();
+  if (!quiet) say(`Applied “${String(s.name || 'look').slice(0,28)}”.`);
+  return true;
+}
+
+/* ---------- Look codes: a whole look as one line of text, or a link ---------- */
+const toCode = obj => 'overprint:' + btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(obj))))
+  .replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function fromCode(text){
+  const m = /overprint:([A-Za-z0-9_-]{8,4000})/.exec(String(text || ''));
+  if (!m) return null;
+  try {
+    const b = atob(m[1].replace(/-/g,'+').replace(/_/g,'/'));
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(b, ch => ch.charCodeAt(0))));
+  } catch { return null; }
+}
+const useCode = text => { const s = fromCode(text); return s ? applyPreset({...s, name:'Shared look'}) : false; };
+$('lookCopy').onclick = async () => {
+  const {name, ...look} = snapshot(''), code = toCode({...look, seed:state.seed});
+  // Inside the Claude app the page has no address of its own, so share the bare code there
+  const text = window.claude ? code : location.href.split('#')[0] + '#' + code;
+  try { await navigator.clipboard.writeText(text); say(window.claude ? 'Look code copied. Paste it into the name box on any copy of Overprint.' : 'Link copied. It opens Overprint with this look; the code also works pasted into the name box.'); }
+  catch { const f = $('presetName'); f.value = code; f.focus(); f.select(); say('Copy the code from the name box.'); }
+};
+$('presetName').addEventListener('input', e => { if (useCode(e.target.value)) e.target.value = ''; });
+
+/* ---------- Remember the last session ---------- */
+const LAST_KEY = 'overprint-last';
+let rememberTimer = 0;
+function rememberSoon(){
+  clearTimeout(rememberTimer);
+  rememberTimer = setTimeout(() => {
+    try {
+      const {name, crop, ...look} = snapshot('');
+      localStorage.setItem(LAST_KEY, JSON.stringify({...look, seed:state.seed, exportSize:$('exportSize').value, exportFormat:$('exportFormat').value}));
+    } catch {}
+  }, 400);
+}
+function restoreLast(){
+  let s; try { s = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); } catch { return; }
+  if (!s || typeof s !== 'object') return;
+  applyPreset({...s, filter:undefined}, true);     // older sessions may name a removed filter; their riso settings still apply
+  for (const [id, v] of [['exportSize', s.exportSize], ['exportFormat', s.exportFormat]])
+    if ([...$(id).options].some(o => o.value === v)) $(id).value = v;
+  updateExportNote();
+}
+for (const id of ['exportSize','exportFormat']) $(id).addEventListener('change', rememberSoon);
+
+function buildPresets(){
+  $('presetList').replaceChildren(...presets.filter(isRisoLook).map(s => el('div', {className:'slot'},
+    el('button', {type:'button', textContent:`${s.name} (${methodName(s.screen)})`, onclick:() => applyPreset(s), style:'flex:1;text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'}),
+    el('button', {type:'button', textContent:'Delete', onclick:() => { presets.splice(presets.indexOf(s),1); keepPresets(); buildPresets(); }}))));
+}
+$('presetSave').onclick = () => {
+  const name = $('presetName').value.trim().slice(0,28) || `Look ${presets.filter(isRisoLook).length+1}`;
+  presets.push(snapshot(name)); if (presets.length > 20) presets.shift();
+  keepPresets(); $('presetName').value = ''; buildPresets(); say(`Saved “${name}”.`);
+};
+
+/* ---------- Crop ---------- */
+const ASPECTS = [['orig','Original',0], ['1:1','1:1',1], ['4:5','4:5',1.25], ['3:2','3:2',1.5], ['16:9','16:9',16/9]];
+const CROP0 = {aspect:'orig', zoom:100, x:0, y:0, swap:false};
+let original = null, cropSlack = {x:0, y:0};
+/* The photo is kept whole; "source" is the cropped copy that every filter and export uses. */
+function applyCrop(){
+  if (!original) return;
+  const cr = state.crop, ow = original.width, oh = original.height, ratio = ASPECTS.find(a => a[0] === cr.aspect)[2];
+  let a = ow/oh;
+  if (ratio) a = ((ow >= oh) !== cr.swap) ? ratio : 1/ratio;
+  let cw = ow, ch = ow/a;
+  if (ch > oh){ ch = oh; cw = oh*a; }
+  cw /= cr.zoom/100; ch /= cr.zoom/100;
+  cropSlack = {x:ow-cw, y:oh-ch};
+  const cx = cropSlack.x/2*(1+cr.x/100), cy = cropSlack.y/2*(1+cr.y/100);
+  const w = Math.max(1, Math.round(cw)), h = Math.max(1, Math.round(ch));
+  source = el('canvas', {width:w, height:h});
+  const g = source.getContext('2d'); g.imageSmoothingQuality = 'high';
+  g.drawImage(original, cx, cy, cw, ch, 0, 0, w, h);
+  sourceId++;
+}
+const CROP_SLIDERS = [['cropZoom','zoom'], ['cropX','x'], ['cropY','y']];
+function buildCrop(){
+  $('aspects').replaceChildren(...ASPECTS.map(([id,name]) => {
+    const b = toggle(name, state.crop.aspect === id, () => { state.crop.aspect = id; applyCrop(); changed(); });
+    b.dataset.key = 'aspect'+id; return b;
+  }));
+  $('cropX').disabled = cropSlack.x < 1; $('cropY').disabled = cropSlack.y < 1;
+  $('cropSwap').disabled = state.crop.aspect === 'orig';
+  $('cropReset').disabled = JSON.stringify(state.crop) === JSON.stringify(CROP0);
+}
+function syncCrop(){
+  for (const [id,key] of CROP_SLIDERS){ const i = $(id); i.value = state.crop[key]; i.nextElementSibling.textContent = i.value; }
+  buildCrop();
+}
+for (const [id,key] of CROP_SLIDERS){
+  const input = $(id);
+  input.addEventListener('input', () => { state.crop[key] = +input.value; input.nextElementSibling.textContent = input.value; applyCrop(); refresh(); });
+  input.addEventListener('change', () => { buildCrop(); drawThumbs(); commit(); });
+}
+$('cropSwap').onclick = () => { state.crop.swap = !state.crop.swap; applyCrop(); syncCrop(); changed(); };
+$('cropReset').onclick = () => { state.crop = {...CROP0}; applyCrop(); syncCrop(); changed(); };
+
+/* ---------- Before and after ---------- */
+let lastRes = null, lastImg = null, split = 0.5, origCache = {img:null, canvas:null}, dragging = false;
+function origCanvas(img){
+  if (origCache.img !== img){
+    const c = el('canvas', {width:img.width, height:img.height}); c.getContext('2d').putImageData(img, 0, 0);
+    origCache = {img, canvas:c};
+  }
+  return origCache.canvas;
+}
+function paintCompare(){
+  if (!lastRes) return;
+  paint(out, lastRes);
+  const g = out.getContext('2d'), W = out.width, H = out.height, img = lastImg, x = Math.round(W*split), oc = origCanvas(img);
+  const ox = (W-img.width)/2, oy = (H-img.height)/2, aligned = ox >= 0 && Number.isInteger(ox) && ox === oy;   // picture sits centred in its margin
+  g.save(); g.beginPath(); g.rect(0, 0, x, H); g.clip();
+  if (aligned) g.drawImage(oc, ox, oy);
+  else {
+    const s = Math.min(W/img.width, H/img.height), dw = img.width*s, dh = img.height*s;
+    g.fillStyle = '#d8d6d0'; g.fillRect(0, 0, W, H); g.drawImage(oc, (W-dw)/2, (H-dh)/2, dw, dh);
+  }
+  g.restore();
+  const lw = Math.max(3, Math.round(W/450)), r = Math.max(16, Math.round(W/46)), cy = H/2, ink = '#111110';
+  g.fillStyle = '#fff'; g.fillRect(x - lw/2 - 1.5, 0, lw+3, H);
+  g.fillStyle = ink; g.fillRect(x - lw/2, 0, lw, H);
+  g.beginPath(); g.arc(x, cy, r, 0, 7); g.fillStyle = '#f4c514'; g.fill(); g.lineWidth = lw; g.strokeStyle = ink; g.stroke();
+  g.fillStyle = ink; const t = r*0.42;
+  g.beginPath(); g.moveTo(x - r*0.2, cy - t); g.lineTo(x - r*0.2 - t, cy); g.lineTo(x - r*0.2, cy + t); g.fill();
+  g.beginPath(); g.moveTo(x + r*0.2, cy - t); g.lineTo(x + r*0.2 + t, cy); g.lineTo(x + r*0.2, cy + t); g.fill();
+  const fs = Math.max(12, Math.round(W/55)); g.font = `600 ${fs}px Jost, "Futura", sans-serif`; g.textBaseline = 'middle';
+  const tag = (text, left) => {
+    const tw = g.measureText(text).width + fs, tx = left ? fs*0.6 : W - fs*0.6 - tw;
+    if ((left ? x : W - x) < tw + fs*1.4) return;
+    g.fillStyle = ink; g.fillRect(tx, fs*0.6, tw, fs*1.7); g.fillStyle = '#fff'; g.fillText(text, tx + fs/2, fs*1.45);
+  };
+  tag('BEFORE', true); tag('AFTER', false);
+}
+const moveSplit = e => { const r = out.getBoundingClientRect(); split = clamp01((e.clientX - r.left)/r.width); paintCompare(); };
+out.addEventListener('pointerdown', e => { if (state.view !== 'compare') return; dragging = true; out.setPointerCapture(e.pointerId); moveSplit(e); });
+out.addEventListener('pointermove', e => { if (dragging) moveSplit(e); });
+out.addEventListener('pointerup', () => { dragging = false; });
+out.addEventListener('pointercancel', () => { dragging = false; });
+
+/* ---------- Undo, redo and randomise ---------- */
+const HIST = {stack:[], at:-1};
+let restoring = false;
+const snapState = () => JSON.stringify({machines:state.machines, machineAmt:state.machineAmt, machineFlip:state.machineFlip, inks:state.inks, density:state.density, sat:state.sat, paper:state.paper, paperTex:state.paperTex, inkSoak:state.inkSoak, screen:state.screen, size:state.size,
+  misreg:state.misreg, wear:state.wear, bright:state.bright, contrast:state.contrast, strength:state.strength, border:state.border,
+  seed:state.seed, crop:state.crop});
+function histButtons(){ $('undoBtn').disabled = HIST.at < 1; $('redoBtn').disabled = HIST.at >= HIST.stack.length-1; }
+function commit(){
+  rememberSoon();
+  if (restoring) return;
+  const s = snapState();
+  if (HIST.stack[HIST.at] === s) return;
+  HIST.stack.length = HIST.at+1; HIST.stack.push(s);
+  if (HIST.stack.length > 80) HIST.stack.shift();
+  HIST.at = HIST.stack.length-1; histButtons();
+}
+function stepHistory(d){
+  const at = HIST.at + d;
+  if (at < 0 || at >= HIST.stack.length) return;
+  HIST.at = at;
+  const s = JSON.parse(HIST.stack[at]), cropBefore = JSON.stringify(state.crop);
+  restoring = true;
+  Object.assign(state, s);
+  if (JSON.stringify(state.crop) !== cropBefore) applyCrop();
+  if (/^\d$/.test(state.view) && +state.view >= state.inks.length) state.view = 'print';
+  syncSliders(); syncCrop(); changed();
+  restoring = false; histButtons(); say(d < 0 ? 'Undone.' : 'Redone.');
+}
+$('undoBtn').onclick = () => stepHistory(-1);
+$('redoBtn').onclick = () => stepHistory(1);
+
+const pick = list => list[Math.floor(Math.random()*list.length)];
+const between = (lo, hi) => Math.round(lo + Math.random()*(hi-lo));
+/* Random inks that work together: try a few dozen sets and keep the one with the most distinct colours and a usable dark. */
+function pickInks(n){
+  const ids = Object.keys(INKS), col = id => hex(INKS[id][1]), L = id => lum(...col(id));
+  let best = null, bestScore = -Infinity;
+  for (let t=0;t<40;t++){
+    const set = [...ids].sort(() => Math.random() - 0.5).slice(0, n), ls = set.map(L);
+    let apart = n > 1 ? Infinity : 0;
+    for (let i=0;i<n;i++) for (let j=i+1;j<n;j++) apart = Math.min(apart, Math.hypot(...col(set[i]).map((v,k) => v - col(set[j])[k])));
+    const score = apart + 0.8*(Math.max(...ls) - Math.min(...ls)) + (Math.min(...ls) < 0.45 ? 0.3 : 0) + Math.random()*0.15;
+    if (score > bestScore){ best = set; bestScore = score; }
+  }
+  return best.sort((a,b) => L(b) - L(a));      // light inks print first
+}
+function randomise(){
+  if (state.view !== 'compare') state.view = 'print';
+  state.seed = between(1, 9999);
+  state.inks = pickInks(pick([1,2,2,3,3,4])); state.density = state.inks.map(() => 100);
+  Object.assign(state, {screen:pick(SCREENS)[0], size:between(3,10), misreg:between(0,12), wear:between(10,60), paper:pick(PAPERS)[1]});
+  zoomTo(1); syncSliders(); changed();
+  say(`Random look: ${methodName(state.screen)}, ${state.inks.map(inkName).join(' + ')}. Press R again, or Undo to go back.`);
+}
+$('randBtn').onclick = randomise;
+
+/* ---------- Cheap machines: surface textures that imitate a rubber stamp, a photocopier, a thermal printer and a
+   flatbed scanner. f picks a fresh pass of the machine: 0 is the still print, and in a loop each frame can be
+   re-stamped, re-copied, re-printed and re-scanned, a little differently each time, like the pages of a flipbook.
+   They layer in this order: stamp, copy, thermal, scan. ---------- */
+const MACHINES = [
+  ['stamp','Stamp','patchy hand-stamped ink: uneven pressure, inky edges, bare specks'],
+  ['copy','Photocopy','a copy of a copy: blown-out contrast, spreading darks, toner specks'],
+  ['thermal','Thermal','receipt-printer banding with faint print-head stripes'],
+  ['scan','Scanner','one band where the sheet slipped on the scanner glass, stretched and dragged']
+];
+const MACHINE_ORDER = MACHINES.map(m => m[0]);
+const isMachine = m => MACHINE_ORDER.includes(m);
+const mhash = (x, y, s) => { let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0)/4294967296; };
+function mnoise(x, y, s){
+  const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx*fx*(3 - 2*fx), sy = fy*fy*(3 - 2*fy);
+  const a = mhash(xi, yi, s), b = mhash(xi + 1, yi, s), c = mhash(xi, yi + 1, s), d = mhash(xi + 1, yi + 1, s);
+  return a + (b - a)*sx + (c - a)*sy + (a - b - c + d)*sx*sy;
+}
+const toCanvas = img => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').putImageData(img, 0, 0); return c; };
+/* How much ink is on each pixel: 0 is bare paper, 1 is as dark as it gets. */
+function inkMap(img, P){
+  const d = img.data, n = img.width*img.height, k = new Float32Array(n), lp = (0.299*P[0] + 0.587*P[1] + 0.114*P[2]) || 1;
+  for (let i=0;i<n;i++){ const l = 0.299*d[i*4] + 0.587*d[i*4+1] + 0.114*d[i*4+2]; k[i] = Math.max(0, Math.min(1, 1 - l/lp)); }
+  return k;
+}
+/* Each re-stamp or re-copy lands slightly differently, as a sheet placed by hand would. Frame 0 lands square. */
+function placed(img, P, f, a){
+  if (!f) return img;
+  const W = img.width, H = img.height, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'); x.fillStyle = `rgb(${P})`; x.fillRect(0, 0, W, H);
+  x.translate(W/2 + (mhash(f, 1, 21) - 0.5)*W*0.008*a, H/2 + (mhash(f, 2, 21) - 0.5)*H*0.008*a); x.rotate((mhash(f, 3, 21) - 0.5)*0.012*a); x.translate(-W/2, -H/2);
+  x.drawImage(toCanvas(img), 0, 0);
+  return x.getImageData(0, 0, W, H);
+}
+/* Stamp: uneven pressure leaves bare patches, ink pools at the edges of shapes. a: 0 to 1. */
+function stampTex(src, P, a, f = 0){
+  const W = src.width, H = src.height, k = inkMap(src, P), b = src.data, img = new ImageData(W, H), d = img.data;
+  const e = Math.max(2, Math.round(Math.max(W, H)/300)), scale = Math.max(W, H)/5, cell = Math.max(1, Math.round(Math.max(W, H)/1200));
+  for (let y=0; y<H; y++) for (let x=0; x<W; x++){
+    const q = y*W + x, p = q*4, kk = k[q];
+    let keep = 1;
+    if (kk > 0.02){
+      const press = mnoise(x/scale, y/scale, 1 + f*7)*0.75 + mnoise(x/(scale/4), y/(scale/4), 2 + f*7)*0.25;
+      const hold = Math.min(1, press*1.6 - 0.25 + kk*0.3), bare = (1 - hold)*a;
+      keep = mhash((x/cell) | 0, (y/cell) | 0, 3 + f*11) < bare ? 0.1 : 1;
+      const edge = (x > e && k[q - e] < 0.1) || (x < W - e && k[q + e] < 0.1) || (y > e && k[q - e*W] < 0.1) || (y < H - e && k[q + e*W] < 0.1);
+      if (edge && keep === 1) keep = 1 + 0.25*a;
+    }
+    for (let c=0; c<3; c++) d[p + c] = P[c] - (P[c] - b[p + c])*keep;
+    d[p+3] = 255;
+  }
+  return placed(img, P, f, a);
+}
+/* Photocopy: about ten generations at full strength. Tones are pushed apart (the curve compounded exactly), the image
+   softens a little, the darks bleed and toner specks build up. */
+function copyTex(src, P, a, f = 0){
+  const gens = Math.max(1, Math.round(a*10)), W = src.width, H = src.height, L = Math.max(W, H), c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  if (gens > 2 && 'filter' in x) x.filter = `blur(${Math.min(1.2, 0.16*Math.sqrt(gens)*L/1200).toFixed(2)}px)`;
+  x.drawImage(toCanvas(src), 0, 0);
+  const img = x.getImageData(0, 0, W, H), d = img.data, s = new Uint8ClampedArray(d);
+  const lut = [0, 1, 2].map(ch => { const pc = P[ch] || 1; return Uint8ClampedArray.from({length:256}, (_, v) => { let k = 1 - v/pc; for (let g=0; g<gens; g++) k = Math.max(0, Math.min(1, (k - 0.035)*1.12)); return pc*(1 - k); }); });
+  for (let p=0; p<W*H*4; p+=4){ d[p] = lut[0][s[p]]; d[p+1] = lut[1][s[p+1]]; d[p+2] = lut[2][s[p+2]]; d[p+3] = 255; }
+  const bleed = 1 - 0.8**gens, cell = Math.max(1, Math.round(L/1200));
+  for (let y=cell; y<H-cell; y++) for (let x2=cell; x2<W-cell; x2++){
+    const p = (y*W + x2)*4, l = 0.299*d[p] + 0.587*d[p+1] + 0.114*d[p+2];
+    if (l < 60 && mhash((x2/cell) | 0, (y/cell) | 0, 13 + f*7) < bleed){ const q = p + (mhash((x2/cell) | 0, (y/cell) | 0, 17 + f*7) < 0.5 ? 4*cell : W*4*cell); d[q] = d[p]; d[q+1] = d[p+1]; d[q+2] = d[p+2]; }
+  }
+  const specks = Math.round(W*H*0.00006*gens*(gens + 1)/(cell*cell)), r0 = cell;
+  for (let n=0; n<specks; n++){
+    const sx = Math.floor(mhash(n, 1 + f, 3)*W), sy = Math.floor(mhash(n, 1 + f, 5)*H), r = (mhash(n, 1 + f, 7) < 0.2 ? 2 : 1)*r0;
+    for (let yy=sy; yy<Math.min(H, sy + r); yy++) for (let xx=sx; xx<Math.min(W, sx + r); xx++){ const q = (yy*W + xx)*4; d[q] = d[q+1] = d[q+2] = 34; }
+  }
+  return placed(img, P, f, a);
+}
+/* Thermal: banded rows, a few weak print-head columns, rows nudged sideways. */
+function thermalTex(src, P, a, f = 0){
+  const W = src.width, H = src.height, k = inkMap(src, P), b = src.data, img = new ImageData(W, H), d = img.data;
+  const rowH = Math.max(2, H/300), colW = Math.max(2, W/400), jit = Math.max(1, W/700);
+  for (let y=0; y<H; y++){
+    const band = 1 - a*(0.22*mhash(Math.floor(y/rowH), f, 5) + ((Math.floor(y/Math.max(1, rowH/2)) + f) % 3 === 0 ? 0.07 : 0)), jx = Math.round((mhash(Math.floor(y/rowH), 4 + f, 8) - 0.5)*2*jit*a);
+    for (let x=0; x<W; x++){
+      const p = (y*W + x)*4, sx = Math.min(W - 1, Math.max(0, x + jx)), q = y*W + sx, weak = mhash(Math.floor(x/colW), 1, 9 + (f % 3)) < 0.035;
+      const fac = k[q] > 0 ? band*(weak ? 1 - 0.6*a : 1) : 0;
+      for (let c=0; c<3; c++) d[p + c] = P[c] - (P[c] - b[q*4 + c])*fac;
+      d[p+3] = 255;
+    }
+  }
+  return img;
+}
+/* Scanner: one band where the sheet slipped during the scan, its rows stretched and dragged sideways. */
+function scanTex(src, P, a, f = 0){
+  const W = src.width, H = src.height, b = src.data, img = new ImageData(new Uint8ClampedArray(b), W, H), d = img.data;
+  const y0 = Math.round(H*(f ? 0.12 + mhash(1 + f, 2, 3)*0.72 : 0.38 + mhash(1, 2, 3)*0.12)), bh = Math.max(2, Math.round(H*(0.03 + 0.06*a)));
+  for (let y=y0; y<Math.min(H, y0 + bh); y++){
+    const t = (y - y0)/bh, from = y0 + Math.round((y - y0)*(1 - 0.82*a)), shift = Math.round(t*W*0.015*a + mhash(Math.floor(y*1000/H), f, 9)*2*a*W/1000);
+    for (let x=0; x<W; x++){ const p = (y*W + x)*4, q = (from*W + Math.min(W - 1, Math.max(0, x - shift)))*4; d[p] = b[q]; d[p+1] = b[q+1]; d[p+2] = b[q+2]; }
+  }
+  return img;
+}
+/* Apply the chosen machines to one print. amount: 0 to 100. */
+function applyMachines(img, ms, P, amount, f = 0){
+  const a = Math.max(0, Math.min(1, amount/100));
+  if (!a) return img;
+  for (const m of MACHINE_ORDER) if (ms.includes(m)) img = m === 'stamp' ? stampTex(img, P, a, f) : m === 'copy' ? copyTex(img, P, a, f) : m === 'thermal' ? thermalTex(img, P, a, f) : scanTex(img, P, a, f);
+  return img;
+}
+/* perFrame: a fresh pass of each machine on every frame (flipbook); otherwise every frame matches the still print. */
+async function machinesOver(list, ms, P, amount, onStep, perFrame = true){
+  if (!ms.length) return list;
+  const out = [];
+  for (const [i, img] of list.entries()){
+    out.push(applyMachines(img, ms, P, amount, perFrame ? i : 0));
+    if (onStep && await onStep(i, list.length) === false) return null;
+    await new Promise(r => setTimeout(r, 0));
+  }
+  return out;
+}
+
+/* ---------- Animate: the print as a loop ---------- */
+const anim = {on:false, motion:'boil', frames:4, fps:8, bpm:120, depth:50, ping:false, marks:false, markAmt:40};
+const MOTIONS = [
+  ['boil','Boil','Every frame, each ink slips out of register and the grain is re-drawn, so the print boils. Hand-drawn “boil” runs at about 6 to 12 frames a second.'],
+  ['texture','Texture','Every ink stays exactly where it is in the still print; only the grain and the ink texture change each frame, so the picture holds still while the surface shimmers.'],
+  ['depth','Depth','Each ink becomes a layer at its own depth, with the paper at the back and the last ink in your list nearest. The camera pushes in through them and eases back out, so the print reads in 3D.'],
+  ['drift','Drift','The inks slide slowly apart, each its own way, and ease back into register. The grain stays still, so it breathes. Try a higher Misalignment.'],
+  ['misfeed','Misfeeds','A quiet boil, and twice a loop one ink catches and jumps well out of register, like a sheet snagging in the machine.'],
+  ['beat','Beat sync','The inks jump on the beat and settle in between: one bar of four beats. Speed sets how smooth it is; Tempo sets when the jumps land.'],
+  ['run','Print run','The inks go down one at a time, like the drums on a Riso: bare paper, then each ink lands off register and settles, then the finished print boils.']
+];
+const ahash = (x, y, s) => { let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1442695041)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0)/4294967296; };
+const beatFrames = () => Math.max(1, Math.round(anim.fps*60/anim.bpm));
+const playFps = () => anim.motion === 'beat' ? beatFrames()*anim.bpm/60 : anim.fps;
+/* What each frame changes: seed (where inks sit and the grain, unless placed), grain seed, and per-ink placement in thousandths of the edge. */
+function frameSpecs(){
+  const N = state.inks.length, m = state.misreg, out = [];
+  if (anim.motion === 'drift'){
+    for (let f=0; f<24; f++){
+      const t = f/24*Math.PI*2, amp = (1 - Math.cos(t))/2*3;
+      out.push({seed:0, grain:0, inks:state.inks.map((_, i) => { const ph = i*2.3 + 0.6; return {off:[(Math.cos(ph)*amp + 0.35*Math.sin(t + ph))*m, (Math.sin(ph)*amp + 0.35*Math.cos(t + ph))*m]}; })});
+    }
+  } else if (anim.motion === 'misfeed'){
+    const hits = {5:[0, 9], 6:[0, 3.5], 12:[1, 10], 13:[1, 4]};
+    for (let f=0; f<16; f++) out.push({seed:0, grain:hits[f] ? 100 + f : f >> 1, inks:state.inks.map((_, i) => {
+      const off = [(ahash(i, f, 11) - 0.5)*0.8*m, (ahash(i, f, 23) - 0.5)*0.8*m], hit = hits[f];
+      if (hit && hit[0] % N === i){ const th = ahash(i, f - (f === 6 || f === 13 ? 1 : 0), 99)*Math.PI*2; off[0] += Math.cos(th)*hit[1]*m; off[1] += Math.sin(th)*hit[1]*m; }
+      return {off};
+    })});
+  } else if (anim.motion === 'beat'){
+    const fpb = beatFrames();
+    for (let f=0; f<fpb*4; f++){
+      const b = Math.floor(f/fpb), kick = 1 + 1.6*Math.exp(-(f - b*fpb)*1.2);
+      out.push({seed:0, grain:b, inks:state.inks.map((_, i) => ({off:[(ahash(i, b, 11) - 0.5)*2*kick*m, (ahash(i, b, 23) - 0.5)*2*kick*m]}))});
+    }
+  } else if (anim.motion === 'run'){
+    const far = Math.max(m, 4)*1.6;
+    for (let k=0; k<2; k++) out.push({seed:k, inks:state.inks.map(() => ({on:false}))});
+    for (let i=0; i<N; i++) for (const [k, land] of [4, 2, 1].entries()) out.push({seed:0, grain:i*3 + k, inks:state.inks.map((_, j) => {
+      if (j > i) return {on:false};
+      const th = ahash(j, 3, 77)*Math.PI*2, jit = [(ahash(j, i*3 + k, 11) - 0.5)*2*m, (ahash(j, i*3 + k, 23) - 0.5)*2*m];
+      return j === i && land > 1 ? {off:[jit[0] + Math.cos(th)*far*land, jit[1] + Math.sin(th)*far*land]} : {off:jit};
+    })});
+    for (let k=0; k<6; k++) out.push({seed:10 + k});
+  } else if (anim.motion === 'depth'){
+    // Placement and grain from the still print; nearer layers grow faster and drift further as the camera pushes in and back
+    const Z = anim.depth/100*0.32, P = anim.depth/100*14;
+    for (let f=0; f<30; f++){
+      const t = f/30*Math.PI*2, e = (1 - Math.cos(t))/2;
+      out.push({seed:0, inks:state.inks.map((_, i) => { const dep = (i + 1)/N; return {scale:1 + Z*dep*e, pan:[Math.sin(t)*P*dep, (Math.cos(t) - 1)*0.5*P*dep]}; })});
+    }
+  } else if (anim.motion === 'texture'){
+    for (let f=0; f<anim.frames; f++) out.push({seed:0, grain:f});        // placement from the print's own seed, fresh grain each frame
+  } else for (let f=0; f<anim.frames; f++) out.push({seed:f});
+  return out;
+}
+/* Render every frame of the loop. Placed inks keep the print's own seed; the seed and grain offsets vary per frame,
+   and each frame is printed on a new sheet of paper. */
+async function animFrames(img, slot, slotId, sepKey, onStep){
+  const specs = frameSpecs();
+  let list = [];
+  for (const [n, sp] of specs.entries()){
+    const job = jobFor({sepKey});
+    job.s.seed = state.seed + sp.seed*7919;
+    job.s.paperSeed = state.seed + (n + 1)*104729;          // a fresh sheet each frame, like a flipbook
+    if (sp.grain !== undefined) job.s.grainSeed = state.seed + sp.grain*7919 + 1;
+    if (sp.inks) job.s.anim = sp.inks;
+    list.push(await renderAsync(job, img, slot, slotId));
+    if (onStep && await onStep(n, specs.length) === false) return null;
+  }
+  if (state.machines.length){                      // the machine texture, the same on every frame
+    list = await machinesOver(list, state.machines, paperRGB(), state.machineAmt, onStep, state.machineFlip);
+    if (!list) return null;
+  }
+  if (anim.marks) list = list.map((im, f) => annotate(im, f, state.seed, anim.markAmt/100));
+  if (anim.ping && list.length > 2) list.push(...list.slice(1, -1).reverse());
+  return list;
+}
+
+/* ---------- Annotation marks: pen, pencil, marker and highlighter notes that turn up on random frames ----------
+   Each mark is drawn as a brush: the hand wobbles smoothly, pressure swells and tapers along the stroke, and the
+   result is textured for its tool (graphite grain, ballpoint skips, felt-tip bleed, chisel highlighter) before it is
+   multiplied into the print like real ink on paper. */
+const MARK_TOOLS = [
+  {col:[200, 40, 30],  kind:'pen',    w:[3.2, 4.6]},     // red ballpoint
+  {col:[40, 40, 44],   kind:'pencil', w:[4.5, 6.5]},     // graphite
+  {col:[70, 140, 215], kind:'pencil', w:[5, 7]},         // non-photo blue pencil
+  {col:[20, 20, 24],   kind:'marker', w:[6, 9]},         // black felt-tip
+  {col:[215, 45, 35],  kind:'marker', w:[6, 8.5]}        // red felt-tip
+];
+const MARK_WORDS = ['ok', '?', 'x2', '!', 'no', 'yes', '+1', '3', 'A', '?!', 'redo', 'ok!', 'x3', 'yes!'];
+// Single-stroke handwriting, so notes go through the same pen and pencil as everything else and look the same on
+// every device. Glyphs sit in a box 1 unit tall (x-height from 0.4), drawn as the hand would, stroke by stroke.
+const ring = (x0, y0, x1, y1, a = -1.9) => Array.from({length:19}, (_, i) => { const t = a + i/18*(Math.PI*2 + 0.35);
+  return [(x0 + x1)/2 + Math.cos(t)*(x1 - x0)/2, (y0 + y1)/2 + Math.sin(t)*(y1 - y0)/2]; });
+const GLYPHS = {
+  o:[ring(0, 0.4, 0.45, 1)],
+  k:[[[0, 0], [0, 1]], [[0.45, 0.38], [-0.01, 0.7], [0.12, 0.76], [0.5, 1]]],
+  '?':[[[0.05, 0.2], [0.15, 0.05], [0.35, 0], [0.5, 0.12], [0.48, 0.3], [0.3, 0.45], [0.27, 0.68]], [[0.27, 0.9], [0.29, 0.94]]],
+  x:[[[0, 0.4], [0.5, 1]], [[0.5, 0.4], [0, 1]]],
+  2:[[[0.05, 0.2], [0.2, 0.03], [0.42, 0.05], [0.5, 0.25], [0.35, 0.5], [0, 1], [0.55, 0.97]]],
+  3:[[[0.05, 0.1], [0.25, 0], [0.45, 0.1], [0.43, 0.3], [0.2, 0.47], [0.45, 0.6], [0.5, 0.82], [0.3, 1], [0.02, 0.92]]],
+  1:[[[0.02, 0.22], [0.22, 0], [0.22, 1]]],
+  '!':[[[0.1, 0], [0.12, 0.68]], [[0.12, 0.9], [0.14, 0.94]]],
+  n:[[[0, 0.4], [0, 1]], [[0, 0.62], [0.15, 0.43], [0.35, 0.4], [0.45, 0.55], [0.45, 1]]],
+  y:[[[0, 0.4], [0.22, 0.86]], [[0.46, 0.4], [0.2, 1.02], [0.05, 1.28]]],
+  e:[[[0.02, 0.7], [0.45, 0.66], [0.42, 0.48], [0.25, 0.4], [0.06, 0.5], [0.02, 0.75], [0.15, 0.95], [0.35, 0.98], [0.48, 0.9]]],
+  s:[[[0.42, 0.45], [0.25, 0.4], [0.07, 0.47], [0.1, 0.62], [0.35, 0.7], [0.43, 0.85], [0.25, 1], [0.02, 0.93]]],
+  '+':[[[0.02, 0.62], [0.5, 0.6]], [[0.27, 0.38], [0.26, 0.86]]],
+  A:[[[0, 1], [0.3, 0], [0.6, 1]], [[0.12, 0.64], [0.5, 0.62]]],
+  r:[[[0, 0.4], [0, 1]], [[0, 0.66], [0.15, 0.45], [0.38, 0.4]]],
+  d:[[[0.45, 0], [0.45, 1]], [[0.45, 0.6], [0.3, 0.42], [0.08, 0.5], [0.03, 0.75], [0.15, 0.97], [0.35, 0.95], [0.45, 0.8]]]
+};
+// Corner-cutting, so hand-placed points become a smooth, slightly loose line
+const smooth = (pts, n = 2) => { for (let k=0; k<n; k++){ const o = [pts[0]];
+  for (let i=0; i<pts.length - 1; i++){ const [ax, ay] = pts[i], [bx, by] = pts[i+1]; o.push([ax*0.75 + bx*0.25, ay*0.75 + by*0.25], [ax*0.25 + bx*0.75, ay*0.25 + by*0.75]); }
+  o.push(pts[pts.length - 1]); pts = o; } return pts; };
+function writeWord(word, cx, cy, size, rot, r){
+  const slant = 0.12 + (r() - 0.5)*0.15, gap = 0.16, glyphs = [...word].map(ch => GLYPHS[ch]).filter(Boolean);
+  const widths = glyphs.map(g => Math.max(0.15, ...g.flat().map(p => p[0])));
+  const total = widths.reduce((a, w) => a + w + gap, -gap), out = [], cos = Math.cos(rot), sin = Math.sin(rot);
+  let pen = -total/2, drift = 0;
+  glyphs.forEach((g, i) => {
+    const sc = 1 + (r() - 0.5)*0.14, dy = drift + (r() - 0.5)*0.06; drift += (r() - 0.5)*0.08;
+    for (const st of g){
+      const pts = st.map(([gx, gy]) => { const lx = (pen + gx*sc - (gy - 0.7)*slant)*size, ly = (gy*sc - 0.7 + dy)*size;
+        return [cx + lx*cos - ly*sin, cy + lx*sin + ly*cos]; });
+      out.push(pts.length > 2 ? smooth(pts) : pts);
+    }
+    pen += widths[i] + gap + (r() - 0.5)*0.05;
+  });
+  return out;
+}
+const HIGHLIGHTS = [[255, 236, 70], [255, 150, 205], [150, 240, 195]];
+function annotate(img, f, seed, amt){
+  const r = rng(seed*7 + f*7919 + 11);
+  let n = 0; for (let k=0; k<3; k++) if (r() < amt*(k ? 0.45 : 0.85)) n++;
+  if (!n) return img;
+  const c = toCanvas(img), x = c.getContext('2d'), W = c.width, H = c.height, u = Math.max(W, H)/1000;
+  const jit = a => (r() - 0.5)*2*a;
+  const curve = (x0, y0, x1, y1, bend, steps = 24) => {
+    const mx = (x0 + x1)/2 - (y1 - y0)*bend, my = (y0 + y1)/2 + (x1 - x0)*bend, out = [];
+    for (let i=0; i<=steps; i++){ const t = i/steps, a = (1-t)*(1-t), b = 2*t*(1-t), d = t*t; out.push([a*x0 + b*mx + d*x1, a*y0 + b*my + d*y1]); }
+    return out;
+  };
+  for (let k=0; k<n; k++){
+    const tool = MARK_TOOLS[(r()*MARK_TOOLS.length)|0], cx = W*(0.12 + r()*0.76), cy = H*(0.12 + r()*0.76), sz = (70 + r()*110)*u;
+    const width = (tool.w[0] + r()*(tool.w[1] - tool.w[0]))*u, type = (r()*8)|0, strokes = [];
+    let hi = null;
+    if (type === 0){                                   // a loose circle that overshoots where it started
+      const a0 = r()*Math.PI*2, rx = sz, ry = sz*(0.6 + r()*0.4), tilt = jit(0.6), pts = [], over = 0.35 + r()*0.5;
+      for (let i=0; i<=64; i++){ const t = a0 + i/64*(Math.PI*2 + over), g = 1 + 0.05*Math.sin(t*2 + a0) + i/64*0.1;
+        pts.push([cx + Math.cos(t)*rx*g*Math.cos(tilt) - Math.sin(t)*ry*g*Math.sin(tilt), cy + Math.cos(t)*rx*g*Math.sin(tilt) + Math.sin(t)*ry*g*Math.cos(tilt)]); }
+      strokes.push(pts);
+    } else if (type === 1){                            // an arrow, the head flicked on in two quick strokes
+      const ang = r()*Math.PI*2, L = sz*1.6, line = curve(cx - Math.cos(ang)*L, cy - Math.sin(ang)*L, cx, cy, jit(0.25));
+      strokes.push(line);
+      const [ax, ay] = line[line.length - 4], back = Math.atan2(ay - cy, ax - cx), hl = sz*(0.28 + r()*0.12);
+      strokes.push(curve(cx + Math.cos(back + 0.5)*hl, cy + Math.sin(back + 0.5)*hl, cx, cy, jit(0.1), 8));
+      strokes.push(curve(cx, cy, cx + Math.cos(back - 0.45)*hl*0.9, cy + Math.sin(back - 0.45)*hl*0.9, jit(0.1), 8));
+    } else if (type === 2){                            // a cross
+      const h = sz*0.45;
+      strokes.push(curve(cx - h, cy - h, cx + h, cy + h*0.9, jit(0.08), 12), curve(cx + h*0.9, cy - h, cx - h*1.05, cy + h, jit(0.08), 12));
+    } else if (type === 3){                            // a tick, one continuous flick
+      const h = sz*0.45, a = curve(cx - h, cy - h*0.1, cx - h*0.25, cy + h*0.7, jit(0.1), 8), b = curve(cx - h*0.25, cy + h*0.7, cx + h*1.15, cy - h*0.95, jit(0.12), 14);
+      strokes.push([...a, ...b.slice(1)]);
+    } else if (type === 4){                            // a wavy underline or scribble
+      const L = sz*2.2, pts = [], amp = sz*(r() < 0.5 ? 0.05 : 0.15), ang = jit(0.2), waves = 3 + r()*5;
+      for (let i=0; i<=80; i++){ const t = i/80, along = (t - 0.5)*L, off = Math.sin(t*waves*Math.PI*2)*amp*(0.7 + 0.3*Math.sin(t*5));
+        pts.push([cx + Math.cos(ang)*along - Math.sin(ang)*off, cy + Math.sin(ang)*along + Math.cos(ang)*off]); }
+      strokes.push(pts);
+    } else if (type === 5){                            // a crop corner
+      const h = sz*0.7, sx = r() < 0.5 ? 1 : -1, sy = r() < 0.5 ? 1 : -1;
+      strokes.push([...curve(cx + sx*h, cy + jit(2*u), cx, cy, jit(0.03), 10), ...curve(cx, cy, cx + jit(2*u), cy + sy*h, jit(0.03), 10).slice(1)]);
+    } else if (type === 6){                            // a highlighter swipe
+      const L = sz*2.4, ang = jit(0.12);
+      hi = {col:HIGHLIGHTS[(r()*3)|0], w:(22 + r()*12)*u};
+      strokes.push(curve(cx - Math.cos(ang)*L/2, cy - Math.sin(ang)*L/2, cx + Math.cos(ang)*L/2, cy + Math.sin(ang)*L/2, jit(0.04), 20));
+    } else {                                           // a scribbled note, sometimes underlined
+      const word = MARK_WORDS[(r()*MARK_WORDS.length)|0], fs = sz*(0.55 + r()*0.35), rot = jit(0.25);
+      strokes.push(...writeWord(word, cx, cy, fs, rot, r));
+      if (r() < 0.45){ const half = fs*(0.35*word.length + 0.2), dx = Math.cos(rot), dy = Math.sin(rot), by = fs*0.5;
+        strokes.push(curve(cx - dx*half - dy*by, cy - dy*half + dx*by, cx + dx*half - dy*by*1.1, cy + dy*half + dx*by*1.1, jit(0.06), 16)); }
+    }
+    drawMark(x, W, H, u, r, hi ? {col:hi.col, kind:'highlighter'} : tool, hi ? hi.w : width, strokes);
+  }
+  return x.getImageData(0, 0, W, H);
+}
+
+/* One mark: brush strokes and/or a word into a mask, the tool's texture on the mask, then multiplied onto the print. */
+function drawMark(x, W, H, u, r, tool, width, strokes){
+  let x0 = W, y0 = H, x1 = 0, y1 = 0;
+  const pad = width*2 + 4*u;
+  for (const s of strokes) for (const [px, py] of s){ x0 = Math.min(x0, px - pad); y0 = Math.min(y0, py - pad); x1 = Math.max(x1, px + pad); y1 = Math.max(y1, py + pad); }
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(W, Math.ceil(x1)); y1 = Math.min(H, Math.ceil(y1));
+  const bw = x1 - x0, bh = y1 - y0;
+  if (bw < 2 || bh < 2) return;
+  const m = document.createElement('canvas'); m.width = bw; m.height = bh;
+  const g = m.getContext('2d'); g.translate(-x0, -y0);
+  const kind = tool.kind, hl = kind === 'highlighter';
+  // the hand: a slow drift and a faster tremor across the stroke, never per-point noise
+  const p1 = r()*9, p2 = r()*9, p3 = r()*9, drift = (hl ? 1.2 : 1.6)*u, tremor = 0.45*u;
+  for (const s of strokes){
+    const pts = [];                                    // resample to about a pixel apart
+    for (let i=1; i<s.length; i++){
+      const [ax, ay] = s[i-1], [bx, by] = s[i], d = Math.hypot(bx - ax, by - ay), steps = Math.max(1, Math.ceil(d/(0.6*u)));
+      for (let j=0; j<steps; j++) pts.push([ax + (bx - ax)*j/steps, ay + (by - ay)*j/steps]);
+    }
+    pts.push(s[s.length - 1]);
+    let len = 0; const at = [0];
+    for (let i=1; i<pts.length; i++){ len += Math.hypot(pts[i][0] - pts[i-1][0], pts[i][1] - pts[i-1][1]); at.push(len); }
+    const speed = 0.7 + r()*0.6;
+    for (let i=0; i<pts.length; i++){
+      const t = at[i]/(len || 1), [px, py] = pts[i], [qx, qy] = pts[Math.min(pts.length - 1, i + 1)], [ox, oy] = pts[Math.max(0, i - 1)];
+      const dx = qx - ox, dy = qy - oy, dl = Math.hypot(dx, dy) || 1, nx = -dy/dl, ny = dx/dl;
+      const wob = Math.sin(at[i]/(60*u) + p1)*drift + Math.sin(at[i]/(7*u) + p2)*tremor;
+      const sx = px + nx*wob, sy = py + ny*wob;
+      // pressure: a quick press-in, a swell, a lift at the end; pens blob where they start
+      const press = Math.min(1, t*(hl ? 14 : 9) + 0.25) * Math.min(1, (1 - t)*(hl ? 18 : 6) + (kind === 'pencil' ? 0.15 : 0.3)) * (0.85 + 0.15*Math.sin(at[i]/(25*u)*speed + p3));
+      let rad = width/2*press;
+      if (kind === 'pen' && t < 0.02) rad *= 1.35;
+      if (hl){                                          // chisel tip: a fixed-angle flat nib, laid down thin so overlaps build up
+        g.save(); g.translate(sx, sy); g.rotate(-0.6 + Math.sin(at[i]/(90*u) + p1)*0.08); g.globalAlpha = 0.16*(0.45 + 0.55*press); g.fillStyle = '#000';
+        const hw = width*(0.88 + 0.12*press); g.fillRect(-width*0.12, -hw/2, width*0.24, hw); g.restore();
+      } else {
+        g.globalAlpha = kind === 'pencil' ? 0.35 : 0.6; g.fillStyle = '#000';
+        g.beginPath(); g.arc(sx, sy, Math.max(0.35*u, rad), 0, Math.PI*2); g.fill();
+      }
+    }
+  }
+  // the tool's texture, worked into the mask's alpha
+  const md = g.getImageData(0, 0, bw, bh), a = md.data, [cr, cg, cb] = tool.col, sk = r()*256, grain = 1.1/u;
+  for (let y=0, p=0; y<bh; y++) for (let xx=0; xx<bw; xx++, p+=4){
+    let v = a[p+3]/255; if (!v) continue;
+    const X = xx + x0, Y = y + y0, fine = NOISE[(((Y*13 + (sk|0))*7)&255)*256 + ((X*5 + Y + (sk|0))&255)];
+    if (kind === 'pencil'){                        // graphite only catches the tops of the paper's tooth
+      const tooth = vnoise(X*grain + sk, Y*grain), catchIt = Math.min(1, Math.max(0, (tooth*0.7 + fine*0.5 - 0.33)*2.8));
+      v = Math.min(1, v*1.7)*catchIt*0.95;
+    } else if (kind === 'pen'){                    // ballpoint: dense, with the odd skip where the ball runs dry
+      const skip = vnoise(X*0.09/u + sk, Y*0.09/u);
+      v = Math.min(1, v*1.6)*(skip > 0.82 ? 0.45 + fine*0.4 : 0.9 + fine*0.1);
+    } else if (kind === 'marker'){                 // felt-tip: soaks in and feathers at the edge
+      v = Math.min(1, v*1.8); v = v*(0.88 + 0.12*vnoise(X*0.35/u + sk, Y*0.35/u)) * (v < 0.6 ? 0.75 + fine*0.5 : 1);
+    } else {                                       // highlighter: darker where strokes overlap, faint streaks along the nib
+      v = Math.min(0.85, v*1.15)*(0.9 + 0.1*vnoise(X*0.5/u, Y*0.04/u + sk));
+    }
+    a[p] = cr; a[p+1] = cg; a[p+2] = cb; a[p+3] = Math.round(v*255);
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, bw, bh); g.putImageData(md, 0, 0);
+  x.globalCompositeOperation = 'multiply'; x.drawImage(m, x0, y0); x.globalCompositeOperation = 'source-over';
+}
+let loop = [], loopAt = 0, loopTimer = 0, animJob = 0, animTimer = 0;
+const animSoon = () => { clearTimeout(animTimer); animTimer = setTimeout(buildLoop, 80); };
+/* The on-screen loop. Stacked textures and long loops multiply the memory each frame needs, so those preview at a
+   smaller size (saved GIFs and videos still use the size you choose). */
+let loopBase = {key:'', img:null};
+async function buildLoop(){
+  if (!source || !anim.on) return;
+  const my = ++animJob, full = Math.min(PREVIEW_EDGE, Math.max(source.width, source.height));
+  const heavy = state.machines.length > 0 || frameSpecs().length > 12, edge = heavy ? Math.min(full, 900) : full;
+  let img, slot, slotId, sepKey;
+  if (edge === full){
+    if (baseCache.id !== sourceId) baseCache = {id:sourceId, img:scaled(source, full)};
+    img = baseCache.img; slot = 'preview'; slotId = sourceId; sepKey = 'p' + sourceId;
+  } else {
+    const key = sourceId + '-' + edge;
+    if (loopBase.key !== key) loopBase = {key, img:scaled(source, edge)};
+    img = loopBase.img; slot = 'loop'; slotId = key; sepKey = 'l' + key;
+  }
+  busy(true);
+  try {
+    const list = await animFrames(img, slot, slotId, sepKey, () => my === animJob);
+    if (!list || my !== animJob || !anim.on) return;
+    loop = list; loopAt = 0; play();
+  } catch (err){
+    console.warn(err);
+    if (my === animJob) say(`The loop couldn’t be drawn (${describeError(err)}). Try fewer textures, fewer frames or a lower Machine wear.`);
+  }
+  finally { busy(false); }
+}
+function play(){
+  clearTimeout(loopTimer);
+  if (!anim.on || !loop.length || state.view !== 'print') return;
+  paint(out, loop[loopAt % loop.length]);
+  loopTimer = setTimeout(() => { loopAt = (loopAt + 1) % loop.length; play(); }, 1000/playFps());
+}
+function stopPlayback(){ clearTimeout(loopTimer); }
+function setAnim(on){
+  anim.on = on; animJob++; clearTimeout(animTimer); stopPlayback();
+  $('animBtn').textContent = on ? 'Stop the loop' : 'Play as a loop'; $('animBtn').setAttribute('aria-pressed', on);
+  if (on){ if (state.view !== 'print'){ state.view = 'print'; buildUI(); } zoomTo(1); buildLoop(); say(motionText()); }
+  else { loop = []; refresh(); }
+}
+/* The motion, plus whatever machines are layered on it, in the order they apply. */
+function motionText(){
+  const on = MACHINES.filter(m => state.machines.includes(m[0]));
+  return MOTIONS.find(x => x[0] === anim.motion)[2] + (on.length ? ` ${state.machineFlip ? 'Each frame is re-run through' : 'Every frame carries'} the ${on.map(m => m[1]).join(' + ')} texture.` : '');
+}
+const animName = () => [anim.motion, ...MACHINE_ORDER.filter(m => state.machines.includes(m)), ...(anim.marks ? ['marked'] : [])].join('-');
+const paperRGB = () => hex(state.paper).map(v => Math.round(v*255));
+/* Cheap machines live with the print texture: they change the still print, exports and every frame of a loop. */
+$('machineFlip').onchange = e => { state.machineFlip = e.target.checked; changed(); };
+function buildMachineUI(){
+  $('machineSeg').replaceChildren(...MACHINES.map(([v, label]) => {
+    const b = el('button', {type:'button', textContent:label, onclick:() => {
+      state.machines = state.machines.includes(v) ? state.machines.filter(m => m !== v) : [...state.machines, v]; changed();
+    }});
+    b.setAttribute('aria-pressed', state.machines.includes(v)); return b;
+  }));
+  const on = MACHINES.filter(m => state.machines.includes(m[0]));
+  $('machineAmtRow').hidden = $('machineFlipRow').hidden = !on.length;
+  $('machineFlip').checked = state.machineFlip;
+  $('machineNote').textContent = on.length ? 'In this order: ' + on.map(m => `${m[1]}, ${m[2]}`).join('; then ') + (state.machineFlip ? '. In a loop, each frame gets a fresh pass of the machine.' : '. Every frame of a loop carries the same texture.')
+    : 'Textures from cheap machines: a rubber stamp, a photocopier, a receipt printer, a scanner. Layer any number.';
+}
+function buildAnimUI(){
+  $('motionSeg').replaceChildren(...MOTIONS.map(([v, label]) => {
+    const b = el('button', {type:'button', textContent:label, onclick:() => { anim.motion = v; buildAnimUI(); if (anim.on) buildLoop(); else setAnim(true); }});
+    b.setAttribute('aria-pressed', anim.motion === v); return b;
+  }));
+  $('motionNote').textContent = motionText() + (anim.motion === 'beat' ? ` At this tempo that’s ${beatFrames()} frames a beat.` : '');
+  $('aFramesRow').hidden = !['boil','texture'].includes(anim.motion); $('aBpmRow').hidden = anim.motion !== 'beat'; $('aDepthRow').hidden = anim.motion !== 'depth';
+}
+$('animBtn').onclick = () => setAnim(!anim.on);
+for (const [id, key, unit] of [['aFrames','frames',''], ['aFps','fps','/s'], ['aBpm','bpm',''], ['aDepth','depth','']]){
+  const i = $(id), o = i.nextElementSibling;
+  i.value = anim[key]; o.textContent = anim[key] + unit;
+  i.addEventListener('input', () => {
+    anim[key] = +i.value; o.textContent = i.value + unit;
+    if (key === 'fps' && anim.motion !== 'beat'){ play(); return; }
+    buildAnimUI(); if (anim.on) animSoon();
+  });
+}
+$('aPing').onchange = e => { anim.ping = e.target.checked; if (anim.on) animSoon(); };
+$('aMarks').onchange = e => { anim.marks = e.target.checked; $('aMarkRow').hidden = !anim.marks; if (anim.on) animSoon(); };
+$('aMarkAmt').oninput = e => { anim.markAmt = +e.target.value; e.target.nextElementSibling.textContent = e.target.value; };
+$('aMarkAmt').onchange = () => { if (anim.on) animSoon(); };
+buildAnimUI();
+
+/* GIF: one palette for the loop, looping forever. */
+function encodeGIF(list, delayMs){
+  const W = list[0].width, H = list[0].height, count = new Uint32Array(32768), sums = new Float64Array(32768*3);
+  for (const fr of list){ const d = fr.data; for (let p=0; p<d.length; p+=8){ const k = (d[p]>>3)<<10 | (d[p+1]>>3)<<5 | d[p+2]>>3; count[k]++; sums[k*3] += d[p]; sums[k*3+1] += d[p+1]; sums[k*3+2] += d[p+2]; } }
+  const keys = [...count.keys()].filter(k => count[k]).sort((a, b) => count[b] - count[a]).slice(0, 256);
+  const pal = keys.map(k => [sums[k*3]/count[k], sums[k*3+1]/count[k], sums[k*3+2]/count[k]].map(Math.round));
+  while (pal.length < 256) pal.push([0,0,0]);
+  const map = new Int16Array(32768).fill(-1); keys.forEach((k, i) => { map[k] = i; });
+  const nearest = k => {
+    const r = (k>>10)<<3 | 4, g = ((k>>5)&31)<<3 | 4, b = (k&31)<<3 | 4; let best = 0, bd = Infinity;
+    for (let i=0;i<keys.length;i++){ const c = pal[i], dd = (c[0]-r)**2*3 + (c[1]-g)**2*4 + (c[2]-b)**2*2; if (dd < bd){ bd = dd; best = i; } }
+    return map[k] = best;
+  };
+  const bytes = [], put = (...b) => { for (const x of b) bytes.push(x); }, word = v => put(v & 255, v >> 8 & 255);
+  for (const ch of 'GIF89a') put(ch.charCodeAt(0));
+  word(W); word(H); put(0xF7, 0, 0); for (const c of pal) put(...c);
+  put(0x21, 0xFF, 11); for (const ch of 'NETSCAPE2.0') put(ch.charCodeAt(0)); put(3, 1, 0, 0, 0);
+  const delay = Math.max(2, Math.round(delayMs/10));
+  for (const fr of list){
+    put(0x21, 0xF9, 4, 0x04); word(delay); put(0, 0);
+    put(0x2C); word(0); word(0); word(W); word(H); put(0);
+    const d = fr.data, idx = new Uint8Array(W*H);
+    for (let p=0; p<W*H; p++){ const k = (d[p*4]>>3)<<10 | (d[p*4+1]>>3)<<5 | d[p*4+2]>>3; idx[p] = map[k] >= 0 ? map[k] : nearest(k); }
+    lzw(idx, 8, bytes);
+  }
+  put(0x3B);
+  return new Blob([new Uint8Array(bytes)], {type:'image/gif'});
+}
+/* GIF's variable-width LZW, written in 255-byte blocks. */
+function lzw(idx, minSize, bytes){
+  bytes.push(minSize);
+  const clear = 1 << minSize, eoi = clear + 1;
+  let size = minSize + 1, next = eoi + 1, table = new Map(), acc = 0, bits = 0, block = [];
+  const flush = () => { bytes.push(block.length, ...block); block = []; };
+  const emit = code => { acc |= code << bits; bits += size; while (bits >= 8){ block.push(acc & 255); acc >>>= 8; bits -= 8; if (block.length === 255) flush(); } };
+  emit(clear);
+  let cur = idx[0];
+  for (let i=1; i<idx.length; i++){
+    const k = idx[i], key = cur << 8 | k, hit = table.get(key);
+    if (hit !== undefined){ cur = hit; continue; }
+    emit(cur);
+    if (next === 4096){ emit(clear); next = eoi + 1; size = minSize + 1; table = new Map(); }
+    else { if (next >= (1 << size)) size++; table.set(key, next++); }
+    cur = k;
+  }
+  emit(cur); emit(eoi);
+  if (bits > 0) block.push(acc & 255);
+  if (block.length) flush();
+  bytes.push(0);
+}
+const VIDEO_TYPES = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+const videoType = window.MediaRecorder && HTMLCanvasElement.prototype.captureStream ? VIDEO_TYPES.find(t => MediaRecorder.isTypeSupported(t)) : null;
+const canEncodeMP4 = typeof VideoEncoder === 'function' && typeof VideoFrame === 'function';
+const canVideo = () => canEncodeMP4 || !!videoType;
+if (!canVideo()){ $('videoBtn').disabled = true; $('animNote').textContent += ' This browser can’t make video; the GIF works everywhere.'; }
+/* Frames at export size, rendered in the background worker. */
+async function exportFrames(edge){
+  const img = scaled(source, Math.min(edge, MAX_SOURCE));
+  return animFrames(img, 'anim', `${sourceId}-${edge}`, 'x' + sourceId + '-' + edge, async (n, total) => { say(`Rendering frame ${n + 1} of ${total}…`); });
+}
+let animExporting = false;
+async function animExport(work){
+  if (animExporting || exporting || !source) return;
+  animExporting = true; const btns = ['gifBtn','videoBtn','framesBtn','saveBtn','zipBtn'].map($); btns.forEach(b => b.disabled = true); busy(true);
+  try { await work(); }
+  catch (err){
+    console.error(err);
+    say(err?.code === 'declined' || err?.name === 'AbortError' ? 'Cancelled.'
+      : err?.code === 'unavailable' ? 'Saving isn’t available in this view. Open the page in a web browser.'
+      : err?.code === 'empty' ? 'This browser recorded an empty video. Save a GIF instead, or try the video in Chrome.'
+      : `The loop couldn’t be saved (${describeError(err)}). Try a smaller size, or save a GIF.`);
+  }
+  btns.forEach(b => b.disabled = false); if (!canVideo()) $('videoBtn').disabled = true; busy(false); animExporting = false;
+}
+$('gifBtn').onclick = () => animExport(async () => {
+  const list = await exportFrames(+$('gifSize').value);
+  say('Writing the GIF…'); await new Promise(r => setTimeout(r, 0));
+  const blob = encodeGIF(list, 1000/playFps()), name = `${fileStem}-riso-${animName()}.gif`;
+  await saveBlob(blob, name);
+  say(`Saved ${name}: ${list[0].width} × ${list[0].height} px, ${list.length} frames, ${(blob.size/1048576).toFixed(1)} MB.`);
+});
+/* ---------- High-quality MP4: encode every frame with WebCodecs, then write the MP4 file ourselves ---------- */
+/* The browser's H.264 encoder runs frame by frame (faster than real time) at a generous bitrate, so grain survives. */
+/* scale 2 doubles every pixel into a 2×2 block, which lines up with how video stores colour (at half resolution),
+   so single-pixel colour grain stays crisp instead of smearing. */
+async function encodeMP4(list, fps, seconds, bitsPerPixel, onProgress, scale = 1){
+  const W = list[0].width*scale - (list[0].width*scale) % 2, H = list[0].height*scale - (list[0].height*scale) % 2;
+  const bitrate = Math.round(Math.min(120e6, Math.max(12e6, W*H*fps*bitsPerPixel)));
+  let config = null;
+  for (const codec of ['avc1.640034', 'avc1.4d0034', 'avc1.42003e']){
+    const c = {codec, width:W, height:H, bitrate, framerate:fps, latencyMode:'quality', avc:{format:'avc'}};
+    try { if ((await VideoEncoder.isConfigSupported(c)).supported){ config = c; break; } } catch {}
+  }
+  if (!config) return null;                                   // fall back to the recorder
+  const chunks = [], keys = [];
+  let description = null, failure = null;
+  const enc = new VideoEncoder({
+    output:(chunk, meta) => {
+      if (meta && meta.decoderConfig && meta.decoderConfig.description) description = new Uint8Array(meta.decoderConfig.description);
+      const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
+      if (chunk.type === 'key') keys.push(chunks.length + 1);
+      chunks.push(data);
+    },
+    error:e => { failure = e; }
+  });
+  enc.configure(config);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), small = document.createElement('canvas'), sg = small.getContext('2d');
+  small.width = list[0].width; small.height = list[0].height; g.imageSmoothingEnabled = false;
+  const total = Math.max(list.length, Math.ceil(seconds*fps/list.length)*list.length), step = 1e6/fps;
+  for (let i=0; i<total; i++){
+    if (failure) throw failure;
+    if (scale === 1) g.putImageData(list[i % list.length], 0, 0);
+    else { sg.putImageData(list[i % list.length], 0, 0); g.drawImage(small, 0, 0, small.width*scale, small.height*scale); }
+    const frame = new VideoFrame(c, {timestamp:Math.round(i*step), duration:Math.round(step)});
+    enc.encode(frame, {keyFrame:i % list.length === 0});     // every loop starts on a clean keyframe
+    frame.close();
+    onProgress && onProgress(i/total);
+    while (enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 5));
+    if (i % 8 === 0) await new Promise(r => setTimeout(r, 0));
+  }
+  await enc.flush(); enc.close();
+  if (failure) throw failure;
+  if (!description || !chunks.length) throw {code:'empty'};
+  return {blob:muxMP4(chunks, keys, description, W, H, fps), seconds:total/fps};
+}
+/* A plain MP4 container: one H.264 track, every frame in one chunk, index up front so it plays straight away. */
+function muxMP4(samples, keys, avcC, W, H, fps){
+  const TS = 90000, delta = Math.round(TS/fps), n = samples.length, dur = delta*n, durMs = Math.round(dur/TS*1000);
+  const u32 = v => [v >>> 24 & 255, v >>> 16 & 255, v >>> 8 & 255, v & 255], u16 = v => [v >>> 8 & 255, v & 255];
+  const str = s => [...s].map(ch => ch.charCodeAt(0));
+  const cat = parts => { const len = parts.reduce((s, p) => s + p.length, 0), out = new Uint8Array(len); let o = 0; for (const p of parts){ out.set(p, o); o += p.length; } return out; };
+  const box = (type, ...parts) => { const body = cat(parts.map(p => p instanceof Uint8Array ? p : new Uint8Array(p))); return cat([new Uint8Array([...u32(body.length + 8), ...str(type)]), body]); };
+  const full = (type, version, flags, ...parts) => box(type, [version, ...u32(flags).slice(1)], ...parts);
+  const matrix = [0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000].flatMap(u32);
+  const build = offset => {
+    const stbl = box('stbl',
+      full('stsd', 0, 0, u32(1), box('avc1', [0,0,0,0,0,0], u16(1), u16(0), u16(0), u32(0), u32(0), u32(0), u16(W), u16(H),
+        u32(0x00480000), u32(0x00480000), u32(0), u16(1), new Array(32).fill(0), u16(0x18), u16(0xffff), box('avcC', avcC))),
+      full('stts', 0, 0, u32(1), u32(n), u32(delta)),
+      full('stss', 0, 0, u32(keys.length), keys.flatMap(u32)),
+      full('stsc', 0, 0, u32(1), u32(1), u32(n), u32(1)),
+      full('stsz', 0, 0, u32(0), u32(n), samples.flatMap(s => u32(s.length))),
+      full('stco', 0, 0, u32(1), u32(offset)));
+    const minf = box('minf', full('vmhd', 0, 1, u16(0), u16(0), u16(0), u16(0)),
+      box('dinf', full('dref', 0, 0, u32(1), full('url ', 0, 1))), stbl);
+    const mdia = box('mdia', full('mdhd', 0, 0, u32(0), u32(0), u32(TS), u32(dur), u16(0x55c4), u16(0)),
+      full('hdlr', 0, 0, u32(0), str('vide'), u32(0), u32(0), u32(0), str('VideoHandler'), [0]), minf);
+    const trak = box('trak', full('tkhd', 0, 3, u32(0), u32(0), u32(1), u32(0), u32(durMs), u32(0), u32(0), u16(0), u16(0), u16(0), u16(0), matrix, u32(W << 16), u32(H << 16)), mdia);
+    return box('moov', full('mvhd', 0, 0, u32(0), u32(0), u32(1000), u32(durMs), u32(0x00010000), u16(0x0100), new Array(10).fill(0), matrix, new Array(24).fill(0), u32(2)), trak);
+  };
+  const ftyp = box('ftyp', str('isom'), u32(512), str('isom'), str('iso2'), str('avc1'), str('mp41'));
+  const size = build(0).length, moov = build(ftyp.length + size + 8);
+  const mdatLen = samples.reduce((s, p) => s + p.length, 0) + 8;
+  return new Blob([ftyp, moov, new Uint8Array([...u32(mdatLen), ...str('mdat')]), ...samples], {type:'video/mp4'});
+}
+
+/* Frames as a ZIP of PNGs (stored, not recompressed). */
+const ZCRC = Uint32Array.from({length:256}, (_, n) => { let c = n; for (let k=0;k<8;k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const zcrc = u8 => { let c = 0xFFFFFFFF; for (let i=0;i<u8.length;i++) c = ZCRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipFiles(files){
+  const enc = new TextEncoder(), parts = [], central = [], d = new Date();
+  const time = (d.getHours()<<11) | (d.getMinutes()<<5) | (d.getSeconds()>>1), date = ((d.getFullYear()-1980)<<9) | ((d.getMonth()+1)<<5) | d.getDate();
+  let offset = 0;
+  for (const f of files){
+    const name = enc.encode(f.name), data = f.data, crc = zcrc(data), size = data.length, h = new DataView(new ArrayBuffer(30)), c = new DataView(new ArrayBuffer(46));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(10, time, true); h.setUint16(12, date, true);
+    h.setUint32(14, crc, true); h.setUint32(18, size, true); h.setUint32(22, size, true); h.setUint16(26, name.length, true);
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(12, time, true); c.setUint16(14, date, true);
+    c.setUint32(16, crc, true); c.setUint32(20, size, true); c.setUint32(24, size, true); c.setUint16(28, name.length, true); c.setUint32(42, offset, true);
+    parts.push(h, name, data); central.push(c, name); offset += 30 + name.length + size;
+  }
+  const cd = central.reduce((s, p) => s + p.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, cd, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end], {type:'application/zip'});
+}
+async function framesZip(list){
+  const c = document.createElement('canvas'); c.width = list[0].width; c.height = list[0].height;
+  const g = c.getContext('2d'), files = [], w = String(list.length).length;
+  for (const [i, fr] of list.entries()){
+    g.putImageData(fr, 0, 0);
+    const b = await new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(new Error('encode')), 'image/png'));
+    files.push({name:`frame-${String(i + 1).padStart(Math.max(3, w), '0')}.png`, data:new Uint8Array(await b.arrayBuffer())});
+  }
+  return zipFiles(files);
+}
+
+/* Fallback: record frames into a video. The canvas sits on the page while recording (Safari records nothing from a detached one),
+   and each frame is pushed to the stream explicitly where the browser allows it. */
+async function recordVideo(list, fps, seconds, onProgress, scale = 1){
+  if (scale !== 1) list = list.map(fr => { const a = document.createElement('canvas'), b = document.createElement('canvas'); a.width = fr.width; a.height = fr.height; a.getContext('2d').putImageData(fr, 0, 0);
+    b.width = fr.width*scale; b.height = fr.height*scale; const bg = b.getContext('2d'); bg.imageSmoothingEnabled = false; bg.drawImage(a, 0, 0, b.width, b.height); return bg.getImageData(0, 0, b.width, b.height); });
+  const c = document.createElement('canvas');
+  c.width = list[0].width - list[0].width % 2; c.height = list[0].height - list[0].height % 2;
+  c.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1';
+  document.body.append(c);
+  const g = c.getContext('2d');
+  g.putImageData(list[0], 0, 0);
+  let stream;
+  try { stream = c.captureStream(0); } catch { stream = null; }
+  const track = stream && stream.getVideoTracks()[0], manual = !!(track && track.requestFrame);
+  if (!manual){ stream && stream.getTracks().forEach(t => t.stop()); stream = c.captureStream(Math.round(fps)); }
+  const rec = new MediaRecorder(stream, {mimeType:videoType, videoBitsPerSecond:40e6}), parts = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+  const done = new Promise((ok, no) => { rec.onstop = ok; rec.onerror = e => no(e.error || new Error('the video recorder stopped')); });
+  done.catch(() => {});
+  const total = Math.max(list.length, Math.ceil(seconds*fps/list.length)*list.length);
+  try {
+    rec.start(250);
+    for (let i=0; i<total; i++){
+      g.putImageData(list[i % list.length], 0, 0);
+      if (manual) track.requestFrame();
+      onProgress && onProgress(i/total);
+      await new Promise(r => setTimeout(r, 1000/fps));
+    }
+    if (rec.state !== 'inactive') rec.stop();
+    await done;
+  } finally {
+    stream.getTracks().forEach(t => t.stop()); c.remove();
+  }
+  const blob = new Blob(parts, {type:videoType.split(';')[0]});
+  if (!blob.size) throw {code:'empty'};
+  return {blob, seconds:total/fps};
+}
+$('videoBtn').onclick = () => animExport(async () => {
+  const crisp = $('crisp').checked, k = crisp ? 2 : 1;
+  const list = await exportFrames(Math.round(+$('videoSize').value/k)), fps = playFps(), len = +$('videoLen').value;
+  let made = canEncodeMP4 ? await encodeMP4(list, fps, len, +$('videoQuality').value, p => say(`Encoding… ${Math.round(p*100)}%`), k) : null, ext = 'mp4';
+  if (!made){ made = await recordVideo(list, fps, len, p => say(`Recording… ${Math.round(p*100)}%`), k); ext = videoType.includes('mp4') ? 'mp4' : 'webm'; }
+  const {blob, seconds} = made, name = `${fileStem}-riso-${animName()}.${ext}`;
+  await saveBlob(blob, name);
+  say(`Saved ${name}: ${seconds.toFixed(1)} seconds, ${(blob.size/1048576).toFixed(1)} MB.` + (ext === 'webm' ? ' Some apps want MP4; Safari records MP4 directly.' : ''));
+});
+
+$('framesBtn').onclick = () => animExport(async () => {
+  const list = await exportFrames(+$('videoSize').value);
+  say('Packing the frames…');
+  const blob = await framesZip(list), name = `${fileStem}-riso-${animName()}-frames.zip`;
+  await saveBlob(blob, name);
+  say(`Saved ${name}: ${list.length} PNG frames at ${list[0].width} × ${list[0].height} px. Play them at ${+playFps().toFixed(2)} frames a second.`);
+});
+
+/* ---------- Keyboard shortcuts ---------- */
+addEventListener('keydown', e => {
+  const t = e.target, typing = t.closest?.('input, select, textarea, [contenteditable]');
+  if ((e.ctrlKey || e.metaKey) && !e.altKey){
+    if (typing) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z'){ e.preventDefault(); stepHistory(e.shiftKey ? 1 : -1); }
+    else if (k === 'y'){ e.preventDefault(); stepHistory(1); }
+    return;
+  }
+  if (e.altKey) return;
+  if (e.key === 'Escape' && stream){ closeCamera(); say('Camera closed.'); return; }
+  if (e.code === 'Space' && stream && t === document.body){ e.preventDefault(); $('shutter').click(); return; }
+  if (typing) return;
+  const k = e.key.toLowerCase(), ids = SCREENS.map(m => m[0]);
+  if (k === 'arrowright' || k === 'arrowleft'){
+    e.preventDefault(); stepMethod(k === 'arrowright' ? 1 : -1);
+  }
+  else if (k === 'r') randomise();
+  else if (k === 'c'){ state.view = state.view === 'compare' ? 'print' : 'compare'; changed(); }
+  else if (k === 'z') toggleZoom();
+  else if (k === 's') $('saveBtn').click();
+  else if (k === 'a') setAnim(!anim.on);
+  else if (k === 't') $('takeBtn').click();
+  else if (k === 'u') $('uploadBtn').click();
+});
+
+/* ---------- Loading images ---------- */
+function setSource(drawable, w, h, name){
+  const k = Math.min(1, MAX_SOURCE/Math.max(w,h));
+  original = el('canvas', {width:Math.max(1,Math.round(w*k)), height:Math.max(1,Math.round(h*k))});
+  const g = original.getContext('2d');
+  g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0,0,original.width,original.height);
+  g.drawImage(drawable, 0, 0, original.width, original.height);
+  fileStem = name; if (state.view !== 'compare') state.view = 'print';
+  state.crop = {...CROP0}; applyCrop(); syncCrop();
+  HIST.stack = []; HIST.at = -1;
+  zoomTo(1); changed();
+}
+/* Browsers can't decode camera RAW files, so catch them by name or type before trying. */
+const RAW_EXT = /\.(dng|cr2|cr3|crw|nef|nrw|arw|srf|sr2|raf|orf|rw2|pef|srw|x3f|3fr|erf|kdc|mrw|mos|raw|rwl|iiq)$/i;
+const RAW_TYPE = /dng|raw|x-(canon|nikon|sony|fuji|olympus|panasonic|pentax|samsung|hasselblad|phaseone)/i;
+const RAW_MSG = 'That’s a RAW camera file, which this app can’t open. Export it as a JPEG from your camera or photo app, then upload that.';
+function loadFile(file){
+  if (!file) return;
+  if (RAW_EXT.test(file.name || '') || RAW_TYPE.test(file.type || '')){ say(RAW_MSG); return; }
+  say('Opening image…');
+  const url = URL.createObjectURL(file), img = new Image();   // <img> applies camera rotation data
+  img.onload = () => {
+    setSource(img, img.naturalWidth, img.naturalHeight, (file.name || 'photo').replace(/\.[^.]+$/,''));
+    URL.revokeObjectURL(url); say('Pick a riso method, or swipe across the picture. Tap or pinch to zoom in on the texture.');
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); say('This browser can’t open that file. Try a JPEG, PNG or WebP image. RAW camera files don’t work.'); };
+  img.src = url;
+}
+for (const id of ['fileInput','captureInput'])
+  $(id).addEventListener('change', e => { closeCamera(); loadFile(e.target.files[0]); e.target.value = ''; });
+$('uploadBtn').onclick = () => $('fileInput').click();
+const surface = $('surface');
+surface.addEventListener('dragover', e => { e.preventDefault(); surface.classList.add('drag'); });
+surface.addEventListener('dragleave', () => surface.classList.remove('drag'));
+surface.addEventListener('drop', e => { e.preventDefault(); surface.classList.remove('drag'); closeCamera(); loadFile(e.dataTransfer.files[0]); });
+addEventListener('paste', e => {
+  const f = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'));
+  if (f){ closeCamera(); loadFile(f); return; }
+  if (!e.target.closest?.('input, select, textarea') && useCode(e.clipboardData?.getData('text'))) e.preventDefault();   // a pasted look code
+});
+
+/* ---------- Camera with live riso viewfinder ---------- */
+let stream = null, facing = 'environment', camRun = 0;
+const video = el('video', {muted:true, playsInline:true});
+
+async function openCamera(){
+  // Embedded viewers that block camera streams use the device's own camera app instead.
+  if (window.claude || !navigator.mediaDevices?.getUserMedia){
+    say('On a phone this opens your camera. On a computer it opens a file picker.');
+    $('captureInput').click(); return;
+  }
+  closeCamera();
+  const run = ++camRun;
+  $('camera').hidden = false; document.body.classList.add('camopen'); say('Starting camera…');
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:facing}, width:{ideal:2560}, height:{ideal:1920}}});
+    if (run !== camRun){ s.getTracks().forEach(t => t.stop()); return; }
+    stream = s; video.srcObject = s; await video.play();
+    say('Switch methods below to preview them live.');
+    let last = 0, inFlight = false;
+    const tick = now => {
+      if (run !== camRun) return;
+      if (video.videoWidth && !inFlight && now - last > 80){
+        last = now; $('shutter').disabled = false; inFlight = true;
+        const img = scaled(video, LIVE_EDGE, facing === 'user');   // mirror before filtering so text stays readable
+        renderAsync(jobFor({border:false}), img)
+          .then(res => { if (run === camRun) paint(live, res); }, err => console.error(err))
+          .finally(() => { inFlight = false; });
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  } catch (err){
+    if (run !== camRun) return;
+    closeCamera();
+    say(err.name === 'NotAllowedError'
+      ? 'Camera access is blocked. Allow it in your browser’s site settings, or use Upload image.'
+      : 'No camera could be started. Camera preview needs HTTPS or localhost. You can still upload an image.');
+  }
+}
+function closeCamera(){
+  camRun++;
+  stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null;
+  $('camera').hidden = true; $('shutter').disabled = true; document.body.classList.remove('camopen');
+  live.getContext('2d').clearRect(0,0,live.width,live.height);
+}
+$('takeBtn').onclick = openCamera;
+$('camClose').onclick = () => { closeCamera(); say('Camera closed.'); };
+$('camFlip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; openCamera(); };
+$('shutter').onclick = () => {
+  const w = video.videoWidth, h = video.videoHeight; if (!w) return;
+  const shot = el('canvas', {width:w, height:h}), g = shot.getContext('2d');
+  if (facing === 'user'){ g.translate(w,0); g.scale(-1,1); }   // match the mirrored viewfinder
+  g.drawImage(video,0,0);
+  closeCamera(); setSource(shot, w, h, 'photo'); say('Photo taken. Pick a riso method, adjust it, then save.');
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden && stream) closeCamera(); });
+
+/* ---------- Saving ---------- */
+const downloads = window.claude?.use ? Promise.resolve().then(() => window.claude.use('downloads')).catch(() => null) : null;
+async function saveBlob(blob, filename){
+  if (window.claude){
+    const d = await downloads;
+    if (!d) throw {code:'unavailable'};
+    await d.save({filename, data:blob});
+  } else {
+    const a = el('a', {href:URL.createObjectURL(blob), download:filename});
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  }
+}
+/* ---------- 300 dpi print export ---------- */
+const PRINT_DPI = 300;
+const CRC_TABLE = (() => { const t = new Uint32Array(256);
+  for (let n=0;n<256;n++){ let c = n; for (let k=0;k<8;k++) c = c & 1 ? 0xEDB88320 ^ (c>>>1) : c>>>1; t[n] = c>>>0; } return t; })();
+function crc32(bytes){ let c = 0xFFFFFFFF; for (const b of bytes) c = CRC_TABLE[(c ^ b) & 255] ^ (c>>>8); return (c ^ 0xFFFFFFFF)>>>0; }
+/* Canvas files carry no resolution, so write it in: a pHYs chunk for PNG, the JFIF density for JPEG. */
+async function tagDpi(blob, dpi){
+  const b = new Uint8Array(await blob.arrayBuffer());
+  if (b[0] === 0x89 && b[1] === 0x50){
+    const ppm = Math.round(dpi/0.0254), chunk = new Uint8Array(21), dv = new DataView(chunk.buffer);
+    dv.setUint32(0, 9); chunk.set([0x70,0x48,0x59,0x73], 4); dv.setUint32(8, ppm); dv.setUint32(12, ppm); chunk[16] = 1;
+    dv.setUint32(17, crc32(chunk.subarray(4,17)));
+    const out = new Uint8Array(b.length + 21);
+    out.set(b.subarray(0,33)); out.set(chunk, 33); out.set(b.subarray(33), 54);      // IHDR ends at byte 33
+    return new Blob([out], {type:'image/png'});
+  }
+  if (b[0] === 0xFF && b[1] === 0xD8){
+    const hi = dpi>>8, lo = dpi & 255;
+    if (b[2] === 0xFF && b[3] === 0xE0 && b[6] === 0x4A && b[7] === 0x46 && b[8] === 0x49 && b[9] === 0x46){
+      b[13] = 1; b[14] = hi; b[15] = lo; b[16] = hi; b[17] = lo;
+      return new Blob([b], {type:'image/jpeg'});
+    }
+    const seg = new Uint8Array([0xFF,0xE0,0,16,0x4A,0x46,0x49,0x46,0,1,1,1,hi,lo,hi,lo,0,0]), out = new Uint8Array(b.length + 18);
+    out.set(b.subarray(0,2)); out.set(seg, 2); out.set(b.subarray(2), 20);
+    return new Blob([out], {type:'image/jpeg'});
+  }
+  return blob;
+}
+function updateExportNote(){
+  const o = $('exportSize').selectedOptions[0];
+  $('exportNote').textContent = o.dataset.print
+    ? `${o.textContent} at ${PRINT_DPI} dpi is ${o.value} px on the long edge. The print is fitted inside that size and keeps its shape. Small photos are enlarged, so start from a sharp one.`
+    : 'Screen size. No print resolution is set.';
+}
+$('exportSize').addEventListener('change', updateExportNote); updateExportNote();
+
+/* Render the current look (or one plate) at the chosen export size. */
+async function renderExport(plate){
+  const opt = $('exportSize').selectedOptions[0], target = +opt.value, print = !!opt.dataset.print, fit = print;
+  let size = target;
+  if (fit){                                   // size the picture so the finished sheet, margin included, lands on the target
+    const probe = await renderAsync(jobFor({plate}), scaled(source, 200));
+    size = Math.max(200, Math.round(target*200/Math.max(probe.width, probe.height)));
+  }
+  let printed = await renderAsync(jobFor({plate}), scaled(source, size));
+  if (plate < 0 && state.machines.length) printed = applyMachines(printed, state.machines, paperRGB(), state.machineAmt);
+  let c = el('canvas'); paint(c, printed);
+  if (fit && Math.max(c.width, c.height) !== target){        // settle the last few pixels
+    const k = target/Math.max(c.width, c.height), f = el('canvas', {width:Math.round(c.width*k), height:Math.round(c.height*k)}), g = f.getContext('2d');
+    g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, f.width, f.height); c = f;
+  }
+  return {c, print, opt};
+}
+const toBlob = (c, png) => new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('encode')), png ? 'image/png' : 'image/jpeg', 0.95));
+const sizeTag = (print, opt) => print ? '-' + opt.textContent.replace(/\s*×\s*/g,'x').replace(/\s+/g,'').toLowerCase() + `-${PRINT_DPI}dpi` : '';
+const sizeSay = (c, print) => `${c.width} × ${c.height} px` + (print ? `, ${(c.width/PRINT_DPI).toFixed(1)} × ${(c.height/PRINT_DPI).toFixed(1)} in at ${PRINT_DPI} dpi` : '');
+/* The finished file for Save and Share. */
+async function exportImage(){
+  const plate = plateView(), {c, print, opt} = await renderExport(plate);
+  const asPng = plate >= 0 || $('exportFormat').value === 'png';
+  let blob = await toBlob(c, asPng);
+  if (print) blob = await tagDpi(blob, PRINT_DPI);
+  const tag = sizeTag(print, opt);
+  const name = plate >= 0 ? `${fileStem}-${inkSlug(state.inks[plate])}-plate${tag}.png` : `${fileStem}-riso-${state.screen}${tag}.${asPng ? 'png' : 'jpg'}`;
+  return {blob, name, c, print};
+}
+/* Run an export with the buttons locked and the busy badge up. */
+let exporting = false;
+async function exporter(btn, startMsg, work){
+  if (exporting) return; exporting = true;
+  const btns = ['saveBtn','shareBtn','zipBtn'].map($);
+  btns.forEach(b => b.disabled = true); busy(true); say(startMsg);
+  await new Promise(r => setTimeout(r, 40));
+  try { await work(); }
+  catch (err){
+    console.error(err);
+    say(err?.code === 'declined' || err?.name === 'AbortError' ? 'Cancelled.'
+      : err?.code === 'unavailable' || err?.code === 'host_unavailable' ? 'Saving isn’t available in this view. Open the page in a web browser.'
+      : err?.name === 'NotAllowedError' ? 'Sharing isn’t allowed in this view. Use Save image instead.'
+      : 'The image couldn’t be made. Try a smaller size.');
+  }
+  btns.forEach(b => b.disabled = false); busy(false); exporting = false;
+}
+const renderMsg = () => { const o = $('exportSize').selectedOptions[0]; return o.dataset.print ? `Rendering ${o.textContent} at ${PRINT_DPI} dpi. Large sizes take a few seconds…` : 'Rendering at full size…'; };
+
+$('saveBtn').onclick = () => exporter($('saveBtn'), renderMsg(), async () => {
+  const {blob, name, c, print} = await exportImage();
+  await saveBlob(blob, name);
+  say(`Saved ${name}: ${sizeSay(c, print)}.`);
+});
+
+/* ---------- Share (phones and some desktop browsers) ---------- */
+const canShareFiles = (() => { try { return !!navigator.canShare?.({files:[new File([''], 'x.png', {type:'image/png'})]}); } catch { return false; } })();
+$('shareBtn').hidden = !canShareFiles;
+$('shareBtn').onclick = () => exporter($('shareBtn'), renderMsg(), async () => {
+  const {blob, name} = await exportImage();
+  const file = new File([blob], name, {type:blob.type});
+  if (!navigator.canShare({files:[file]})) throw {name:'NotAllowedError'};
+  await navigator.share({files:[file], title:'Overprint'});
+  say('Shared.');
+});
+
+/* ---------- All plates as one ZIP, ready for a riso printer ---------- */
+/* Crop marks at the sheet corners, a registration target on each side and the ink name, in the same place on every plate. */
+function withMarks(c, label){
+  const W = c.width, H = c.height, m = Math.round(Math.max(W,H)*0.06);
+  const f = el('canvas', {width:W+m*2, height:H+m*2}), g = f.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, f.width, f.height); g.drawImage(c, m, m);
+  const lw = Math.max(2, Math.round(Math.max(W,H)/1200)), gap = m*0.18, len = m*0.62;
+  g.strokeStyle = g.fillStyle = '#000'; g.lineWidth = lw;
+  const line = (x0,y0,x1,y1) => { g.beginPath(); g.moveTo(x0,y0); g.lineTo(x1,y1); g.stroke(); };
+  for (const [x, sx] of [[m,-1],[m+W,1]]) for (const [y, sy] of [[m,-1],[m+H,1]]){
+    line(x + sx*gap, y, x + sx*(gap+len), y);         // horizontal tick
+    line(x, y + sy*gap, x, y + sy*(gap+len));         // vertical tick
+  }
+  const r = m*0.2;
+  for (const [x,y] of [[m+W/2, m/2], [m+W/2, m+H+m/2], [m/2, m+H/2], [m+W+m/2, m+H/2]]){
+    g.beginPath(); g.arc(x, y, r*0.62, 0, 7); g.stroke();
+    line(x-r, y, x+r, y); line(x, y-r, x, y+r);
+  }
+  g.font = `500 ${Math.max(10, Math.round(m*0.17))}px "DM Mono", ui-monospace, Menlo, monospace`; g.textBaseline = 'middle';
+  g.fillText(label, m, m+H+m/2, W/2 - r*2 - m*0.2);
+  return f;
+}
+/* A plain (stored, uncompressed) ZIP: PNGs are already compressed, so this costs little. */
+function makeZip(files){
+  const enc = new TextEncoder(), parts = [], central = [], d = new Date();
+  const time = (d.getHours()<<11) | (d.getMinutes()<<5) | (d.getSeconds()>>1);
+  const date = ((d.getFullYear()-1980)<<9) | ((d.getMonth()+1)<<5) | d.getDate();
+  let offset = 0;
+  for (const f of files){
+    const name = enc.encode(f.name), data = f.data, crc = crc32(data), size = data.length;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+    h.setUint16(10, time, true); h.setUint16(12, date, true); h.setUint32(14, crc, true);
+    h.setUint32(18, size, true); h.setUint32(22, size, true); h.setUint16(26, name.length, true);
+    parts.push(h, name, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true);
+    c.setUint16(12, time, true); c.setUint16(14, date, true); c.setUint32(16, crc, true);
+    c.setUint32(20, size, true); c.setUint32(24, size, true); c.setUint16(28, name.length, true); c.setUint32(42, offset, true);
+    central.push(c, name);
+    offset += 30 + name.length + size;
+  }
+  const cdSize = central.reduce((n, p) => n + p.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end], {type:'application/zip'});
+}
+$('zipBtn').onclick = () => exporter($('zipBtn'), 'Rendering every plate…', async () => {
+  const files = [], bytes = async b => new Uint8Array(await b.arrayBuffer()), marks = $('marks').checked, N = state.inks.length;
+  let info = null, tag = '';
+  for (let i=0;i<N;i++){
+    say(`Rendering plate ${i+1} of ${N}: ${inkName(state.inks[i])}…`);
+    const {c, print, opt} = await renderExport(i);
+    info = {c, print}; tag = sizeTag(print, opt);
+    const sheetC = marks ? withMarks(c, `${i+1}/${N}  ${inkName(state.inks[i])}  ${inkHex(state.inks[i]).toUpperCase()}`) : c;
+    let blob = await toBlob(sheetC, true);
+    if (print) blob = await tagDpi(blob, PRINT_DPI);
+    files.push({name:`${i+1}-${inkSlug(state.inks[i])}-plate.png`, data: await bytes(blob)});
+  }
+  say('Rendering the finished print…');
+  const {c, print} = await renderExport(-1);
+  let preview = await toBlob(c, false);
+  if (print) preview = await tagDpi(preview, PRINT_DPI);
+  files.push({name:'print-preview.jpg', data: await bytes(preview)});
+  const readme = [`Overprint plates for "${fileStem}"`, '',
+    ...state.inks.map((id,i) => `${i+1}. ${inkName(id)}  ${inkHex(id).toUpperCase()}` + (state.density[i] !== 100 ? `  (density ${state.density[i]}%)` : '')), '',
+    `Paper: ${(PAPERS.find(p => p[1] === state.paper) || ['Custom ' + state.paper.toUpperCase()])[0]}`, `Method: ${methodName(state.screen)}`, `Each plate: ${sizeSay(info.c, info.print)}`,
+    marks ? 'Crop marks show the edge of the sheet; the targets line the plates up.' : '',
+    state.screen !== 'smooth' ? 'Tip: a riso printer screens plates itself. For a real print, choose Smooth plates before exporting.' : '',
+    'Black on a plate means full ink. Print them in the numbered order.'].filter((l,i,a) => l || a[i-1]).join('\n');
+  files.push({name:'README.txt', data:new TextEncoder().encode(readme + '\n')});
+  const name = `${fileStem}-plates${tag}.zip`;
+  await saveBlob(makeZip(files), name);
+  say(`Saved ${name}: ${N} plate${N > 1 ? 's' : ''}, a preview and a README.`);
+});
+
+/* ---------- Sample image (drawn here so the app has something to print) ---------- */
+function sample(){
+  const c = el('canvas', {width:1600, height:1200}), g = c.getContext('2d');
+  const grad = (x0,y0,x1,y1,...s) => { const f = g.createLinearGradient(x0,y0,x1,y1); s.forEach((col,i) => f.addColorStop(i/(s.length-1),col)); return f; };
+  const ball = (x,y,r,light,mid,dark) => {
+    const f = g.createRadialGradient(x-r*.35,y-r*.4,r*.05,x,y,r*1.05);
+    f.addColorStop(0,light); f.addColorStop(.5,mid); f.addColorStop(1,dark);
+    g.fillStyle = f; g.beginPath(); g.arc(x,y,r,0,7); g.fill();
+  };
+  const oval = (x,y,rx,ry,a,fill) => { g.fillStyle = fill; g.beginPath(); g.ellipse(x,y,rx,ry,a,0,7); g.fill(); };
+  g.fillStyle = grad(0,0,1600,900,'#bfe3f2','#f7ead9','#f2a7b4'); g.fillRect(0,0,1600,1200);
+  ball(1230,300,170,'#fffbe0','#ffd75a','#f6a23c');
+  g.fillStyle = grad(0,820,0,1200,'#4a6fa5','#14213d'); g.fillRect(0,820,1600,380);
+  oval(560,955,260,45,0,'rgba(5,10,30,.45)'); oval(960,1010,250,48,0,'rgba(5,10,30,.45)');
+  for (const [x,y,a,len] of [[330,330,-.9,150],[640,230,.5,170],[300,520,-.3,140],[690,420,1.0,130],[480,170,-.1,160]]){
+    g.strokeStyle = '#1f5c46'; g.lineWidth = 9; g.beginPath(); g.moveTo(500,640); g.quadraticCurveTo(500,y+120,x,y); g.stroke();
+    oval(x,y,len,len*.42,a,grad(x-len,y-60,x+len,y+80,'#8fd6a0','#14604a'));
+  }
+  g.fillStyle = grad(330,0,690,0,'#f6b3c4','#d8466b','#5d1734');
+  g.beginPath(); g.moveTo(440,580); g.lineTo(570,580); g.bezierCurveTo(570,660,720,700,690,850);
+  g.bezierCurveTo(670,990,340,990,320,850); g.bezierCurveTo(290,700,440,660,440,580); g.fill();
+  ball(950,860,165,'#ffe9a8','#ff8a24','#8f2d0c');
+  ball(1180,935,115,'#fff6b0','#f4c81c','#8a5a00');
+  ball(800,985,85,'#ff9e9e','#d9263c','#4d0715');
+  return c;
+}
+
+buildFilters(); buildPresets();
+restoreLast();
+const first = sample();
+setSource(first, first.width, first.height, 'sample');
+if (useCode(decodeURIComponent(location.hash))) say('Opened a shared look. Take a photo or upload your own to use it.');
+</script>
+
+</body></html>
