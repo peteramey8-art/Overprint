@@ -306,8 +306,11 @@ body.camopen .scroller{display:none}
         <label class="slider" id="aDepthRow">Depth<input type="range" id="aDepth" min="10" max="100" value="50"><output></output></label>
         <label class="slider" id="aBpmRow">Tempo<input type="range" id="aBpm" min="60" max="180" value="120"><output></output></label>
         <label class="check"><input type="checkbox" id="aPing"> Ping-pong (forwards, then backwards)</label>
-        <label class="check"><input type="checkbox" id="aMarks"> Annotation marks on random frames (pen, pencil, highlighter)</label>
-        <label class="slider" id="aMarkRow" hidden>How often<input type="range" id="aMarkAmt" min="10" max="100" value="40"><output>40</output></label>
+        <label class="check"><input type="checkbox" id="aMarks"> Marks on random frames: notes, print marks, stains and ink mishaps</label>
+        <div id="aMarkOpts" style="display:grid;gap:10px" hidden>
+          <div class="row seg" id="markSeg" role="group" aria-label="Kinds of marks"></div>
+          <label class="slider" id="aMarkRow">How often<input type="range" id="aMarkAmt" min="10" max="100" value="40"><output>40</output></label>
+        </div>
         <div class="row"><select id="gifSize" aria-label="GIF size"><option value="480">GIF 480 px</option><option value="720" selected>GIF 720 px</option><option value="1080">GIF 1080 px (large file)</option></select>
           <button type="button" id="gifBtn">Save GIF</button></div>
         <div class="row"><select id="videoSize" aria-label="Video size"><option value="1080" selected>Video 1080 px</option><option value="1440">Video 1440 px</option></select>
@@ -1483,7 +1486,7 @@ async function machinesOver(list, ms, P, amount, onStep, perFrame = true){
 }
 
 /* ---------- Animate: the print as a loop ---------- */
-const anim = {on:false, motion:'boil', frames:4, fps:8, bpm:120, depth:50, ping:false, marks:false, markAmt:40};
+const anim = {on:false, motion:'boil', frames:4, fps:8, bpm:120, depth:50, ping:false, marks:false, markAmt:40, markKinds:['notes', 'print', 'stains', 'ink']};
 const MOTIONS = [
   ['boil','Boil','Every frame, each ink slips out of register and the grain is re-drawn, so the print boils. Hand-drawn “boil” runs at about 6 to 12 frames a second.'],
   ['texture','Texture','Every ink stays exactly where it is in the still print; only the grain and the ink texture change each frame, so the picture holds still while the surface shimmers.'],
@@ -1556,10 +1559,207 @@ async function animFrames(img, slot, slotId, sepKey, onStep){
     list = await machinesOver(list, state.machines, paperRGB(), state.machineAmt, onStep, state.machineFlip);
     if (!list) return null;
   }
-  if (anim.marks) list = list.map((im, f) => annotate(im, f, state.seed, anim.markAmt/100));
+  if (anim.marks){
+    const inks = state.inks.map(i => hex(inkHex(i)).map(v => v*255)), names = state.inks.map(inkName);
+    list = list.map((im, f) => annotate(im, f, state.seed, anim.markAmt/100, anim.markKinds, inks, names));
+  }
   if (anim.ping && list.length > 2) list.push(...list.slice(1, -1).reverse());
   return list;
 }
+
+/* ---------- More marks: stains, print-room marks and ink mishaps ---------- */
+const MARK_KINDS = [['notes', 'Notes'], ['print', 'Print marks'], ['stains', 'Stains'], ['ink', 'Ink mishaps']];
+// Paint a per-pixel field into a box and lay it over the print (multiplied, like a stain soaking into paper)
+function paintField(x, W, H, bx0, by0, bx1, by1, col, fn, mode = 'multiply'){
+  const x0 = Math.max(0, Math.floor(bx0)), y0 = Math.max(0, Math.floor(by0)), x1 = Math.min(W, Math.ceil(bx1)), y1 = Math.min(H, Math.ceil(by1));
+  const bw = x1 - x0, bh = y1 - y0; if (bw < 1 || bh < 1) return;
+  const id = new ImageData(bw, bh), d = id.data;
+  for (let y=0, p=0; y<bh; y++) for (let xx=0; xx<bw; xx++, p+=4){
+    const a = fn(xx + x0, y + y0); if (a <= 0.003) continue;
+    const c = typeof col === 'function' ? col(xx + x0, y + y0) : col;
+    d[p] = c[0]; d[p+1] = c[1]; d[p+2] = c[2]; d[p+3] = Math.min(255, a*255);
+  }
+  const m = document.createElement('canvas'); m.width = bw; m.height = bh; m.getContext('2d').putImageData(id, 0, 0);
+  x.globalCompositeOperation = mode; x.drawImage(m, x0, y0); x.globalCompositeOperation = 'source-over';
+}
+const fineN = (X, Y, s) => NOISE[(((Y*13 + s)*7)&255)*256 + ((X*5 + Y + s)&255)];
+const edgeSpot = (W, H, r) => {            // somewhere near the sheet's edge, where print-room marks live
+  const side = (r()*4)|0, m = 0.035 + r()*0.05, t = 0.08 + r()*0.84;
+  return side === 0 ? [W*t, H*m] : side === 1 ? [W*(1 - m), H*t] : side === 2 ? [W*t, H*(1 - m)] : [W*m, H*t];
+};
+
+const STAINS = {
+  coffee(x, W, H, u, r){                   // a mug ring: dark tide line, faint inside, often broken where the mug lifted
+    const cx = W*(0.05 + r()*0.9), cy = H*(0.05 + r()*0.9), R = (50 + r()*90)*u, w = 0.035 + r()*0.04, ph = r()*200;
+    const col = [125 + r()*35|0, 78 + r()*22|0, 38], g0 = r()*Math.PI*2, gl = r() < 0.6 ? 0.8 + r()*2 : 0, strength = 0.45 + r()*0.3, second = r() < 0.4;
+    paintField(x, W, H, cx - R*1.3, cy - R*1.3, cx + R*1.3, cy + R*1.3, col, (X, Y) => {
+      const dx = X - cx, dy = Y - cy, th = Math.atan2(dy, dx);
+      const Rt = R*(1 + 0.07*(vnoise(Math.cos(th)*1.5 + ph, Math.sin(th)*1.5 + ph) - 0.5)*2 + 0.015*Math.sin(th*9 + ph));
+      const d = Math.hypot(dx, dy)/Rt; if (d > 1.25) return 0;
+      let gap = 1; if (gl){ let a = Math.abs(((th - g0 + Math.PI*3) % (Math.PI*2)) - Math.PI); gap = Math.min(1, Math.max(0.08, (a - gl/2 + 0.4)/0.4)); }
+      const tex = 0.65 + 0.35*vnoise(X*0.06/u + ph, Y*0.06/u) + (fineN(X, Y, ph|0) - 0.5)*0.15;
+      let a = Math.exp(-(((d - 1)/w)**2))*gap*tex*strength;
+      if (second) a += Math.exp(-(((d - 1.07)/(w*0.6))**2))*0.35*gap*tex*strength;
+      if (d < 1) a += 0.08*(0.5 + 0.5*d)*(0.6 + 0.4*vnoise(X*0.015/u, Y*0.015/u + ph));
+      return a;
+    });
+  },
+  drops(x, W, H, u, r){                    // a few dried water drops: pale rings with darker rims
+    const cx = W*(0.1 + r()*0.8), cy = H*(0.1 + r()*0.8), n = 2 + (r()*5|0), col = [150, 138, 115];
+    for (let i=0; i<n; i++){
+      const px = cx + (r() - 0.5)*120*u, py = cy + (r() - 0.5)*90*u, R = (5 + r()*r()*22)*u, ph = r()*99;
+      paintField(x, W, H, px - R*1.4, py - R*1.4, px + R*1.4, py + R*1.4, col, (X, Y) => {
+        const dx = X - px, dy = Y - py, th = Math.atan2(dy, dx), d = Math.hypot(dx, dy)/(R*(1 + 0.1*Math.sin(th*3 + ph)));
+        if (d > 1.3) return 0;
+        return Math.exp(-(((d - 1)/0.12)**2))*0.4 + (d < 1 ? 0.07 : 0);
+      });
+    }
+  },
+  thumb(x, W, H, u, r, inks){              // an inky thumbprint: looping ridges that flatten into arches, broken, pressed unevenly
+    const ink = r() < 0.3 ? [60, 60, 64] : inks[(r()*inks.length)|0], cx = W*(0.06 + r()*0.88), cy = H*(0.06 + r()*0.88);
+    const a = (26 + r()*12)*u, b = a*(1.3 + r()*0.15), rot = r()*Math.PI*2, cs = Math.cos(rot), sn = Math.sin(rot), per = Math.max(3.2, (3.3 + r()*0.6)*u);
+    const coreY = (0.1 + r()*0.25)*b, ph = r()*99, press = 0.75 + r()*0.25, side = (r() - 0.5)*1.6;
+    paintField(x, W, H, cx - b*1.2, cy - b*1.2, cx + b*1.2, cy + b*1.2, ink, (X, Y) => {
+      const dx = X - cx, dy = Y - cy, lx = dx*cs + dy*sn, ly = -dx*sn + dy*cs, rr = Math.hypot(lx/a, ly/b);
+      const edge = rr + (vnoise(lx*0.05/u + ph, ly*0.05/u)*0.25 - 0.12);
+      if (edge > 1) return 0;
+      const wx = lx + (vnoise(lx*0.03/u + ph, ly*0.03/u) - 0.5)*7*u, wy = ly + (vnoise(lx*0.03/u, ly*0.03/u + ph) - 0.5)*7*u;
+      // a loop round the core, blending into arches across the rest of the pad
+      const core = Math.hypot(wx, (wy - coreY)*1.25), loop = core, arch = (wy - coreY) + Math.abs(wx)*0.35 + wx*wx/(a*2.2);
+      const blend = Math.min(1, Math.max(0, (core/(a*0.55) - 0.6)/0.8)), phase = loop*(1 - blend) + arch*(1 + 0.15*blend)*blend;
+      let ridge = 0.5 + 0.5*Math.sin(phase/per*Math.PI*2);
+      if (vnoise(wx*0.25/u + ph, wy*0.25/u) > 0.78) ridge *= 0.25;              // ridge breaks and pores
+      const fall = Math.min(1, (1 - edge)/0.3), pr = press*Math.min(1, Math.max(0.15, 0.7 + side*lx/a + 0.5*(vnoise(lx*0.02/u + ph, ly*0.02/u + ph) - 0.5)));
+      return Math.pow(ridge, 2)*fall*pr*(0.7 + 0.3*fineN(X, Y, ph|0));
+    });
+  },
+  grease(x, W, H, u, r){                   // an oily finger mark: the paper goes slightly translucent and darker
+    const cx = W*(0.08 + r()*0.84), cy = H*(0.08 + r()*0.84), R = (25 + r()*45)*u, ph = r()*99;
+    paintField(x, W, H, cx - R*1.5, cy - R*1.5, cx + R*1.5, cy + R*1.5, [170, 160, 135], (X, Y) => {
+      const dx = X - cx, dy = Y - cy, th = Math.atan2(dy, dx), d = Math.hypot(dx, dy)/(R*(1 + 0.18*(vnoise(Math.cos(th) + ph, Math.sin(th) + ph) - 0.5)*2));
+      if (d > 1.2) return 0;
+      return (d < 1 ? 0.16 : 0.16*Math.max(0, 1 - (d - 1)/0.2)) + Math.exp(-(((d - 0.95)/0.08)**2))*0.08;
+    });
+  }
+};
+
+const PRINT_MARKS = {
+  register(x, W, H, u, r, inks){           // a registration target, printed in each ink and never quite lining up
+    const [cx, cy] = edgeSpot(W, H, r), R = (9 + r()*6)*u, use = inks.length > 1 ? inks : [inks[0], [30, 30, 30]];
+    x.globalCompositeOperation = 'multiply';
+    use.forEach((c, i) => {
+      const ox = i ? (r() - 0.5)*5*u : 0, oy = i ? (r() - 0.5)*5*u : 0;
+      x.strokeStyle = `rgb(${c.map(v => v|0)})`; x.globalAlpha = 0.85; x.lineWidth = Math.max(1, 1.1*u);
+      x.beginPath(); x.arc(cx + ox, cy + oy, R, 0, Math.PI*2); x.moveTo(cx + ox - R*1.8, cy + oy); x.lineTo(cx + ox + R*1.8, cy + oy);
+      x.moveTo(cx + ox, cy + oy - R*1.8); x.lineTo(cx + ox, cy + oy + R*1.8); x.stroke();
+      x.beginPath(); x.arc(cx + ox, cy + oy, R*0.45, 0, Math.PI*2); x.stroke();
+    });
+    x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+  },
+  crop(x, W, H, u, r){                     // crop marks at the sheet's corners
+    const m = (14 + r()*16)*u, L = (22 + r()*14)*u, corners = r() < 0.5 ? [[0, 0], [1, 0], [0, 1], [1, 1]] : [[(r()*2)|0, (r()*2)|0]];
+    x.globalCompositeOperation = 'multiply'; x.strokeStyle = '#1b1b1d'; x.globalAlpha = 0.85; x.lineWidth = Math.max(1, 0.9*u);
+    for (const [sx, sy] of corners){
+      const px = sx ? W - m : m, py = sy ? H - m : m, dx = sx ? 1 : -1, dy = sy ? 1 : -1;
+      x.beginPath(); x.moveTo(px + dx*L*0.25, py - dy*L*0.15 - dy*L); x.lineTo(px + dx*L*0.25, py - dy*L*0.15);
+      x.moveTo(px - dx*L*0.15 - dx*L, py + dy*L*0.25); x.lineTo(px - dx*L*0.15, py + dy*L*0.25); x.stroke();
+    }
+    x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+  },
+  bar(x, W, H, u, r, inks){                // a colour control strip: each ink solid and at half
+    const s = (11 + r()*6)*u, vert = r() < 0.4, n = inks.length*2, len = n*s;
+    const x0 = vert ? (r() < 0.5 ? W*0.03 : W*0.97 - s) : W*(0.1 + r()*0.8) - len/2, y0 = vert ? H*(0.1 + r()*0.8) - len/2 : (r() < 0.5 ? H*0.035 : H*0.965 - s);
+    x.globalCompositeOperation = 'multiply';
+    inks.forEach((c, i) => [1, 0.5].forEach((t, j) => {
+      const k = i*2 + j, bx = vert ? x0 : x0 + k*s, by = vert ? y0 + k*s : y0;
+      x.globalAlpha = t*0.95; x.fillStyle = `rgb(${c.map(v => v|0)})`; x.fillRect(bx + (r() - 0.5)*u, by + (r() - 0.5)*u, s, s);
+    }));
+    x.globalAlpha = 0.6; x.strokeStyle = '#222'; x.lineWidth = Math.max(1, 0.6*u); x.strokeRect(x0, y0, vert ? s : len, vert ? len : s);
+    x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+  },
+  slug(x, W, H, u, r, inks, names){        // the job line in the margin
+    const sheet = 1 + (r()*120|0), runs = ['RUN A', 'RUN B', 'PROOF', 'FINAL', 'TEST'][(r()*5)|0];
+    const text = `OVERPRINT · ${names.join(' / ').toUpperCase()} · ${runs} · SHEET ${sheet}/${sheet + (r()*80|0) + 10}`;
+    const vert = r() < 0.35, fs = (8 + r()*3)*u;
+    x.save(); x.globalCompositeOperation = 'multiply'; x.fillStyle = '#1c1c1e'; x.globalAlpha = 0.8;
+    x.font = `500 ${fs}px "DM Mono", ui-monospace, Menlo, Consolas, monospace`; x.textBaseline = 'middle';
+    if (vert){ x.translate(r() < 0.5 ? W*0.022 : W*0.978, H*(0.2 + r()*0.6)); x.rotate(-Math.PI/2); x.textAlign = 'center'; x.fillText(text, 0, 0); }
+    else { x.textAlign = 'left'; x.fillText(text, W*(0.04 + r()*0.3), r() < 0.6 ? H*0.978 : H*0.022); }
+    x.restore();
+  },
+  tape(x, W, H, u, r){                     // a strip of masking tape holding the sheet down, with torn ends
+    const corner = (r()*4)|0, cx = corner & 1 ? W*0.96 : W*0.04, cy = corner & 2 ? H*0.95 : H*0.05;
+    const L = (70 + r()*50)*u, T = (20 + r()*8)*u, ang = (corner === 0 || corner === 3 ? -1 : 1)*(0.55 + r()*0.4), cs = Math.cos(ang), sn = Math.sin(ang), ph = r()*99;
+    const tear = e => { const pts = []; for (let i=0; i<=8; i++){ const t = i/8; pts.push([e*L/2 + (r() - 0.5)*5*u, (t - 0.5)*T]); } return e > 0 ? pts : pts.reverse(); };
+    const poly = [...tear(1), ...tear(-1)].map(([px, py]) => [cx + px*cs - py*sn, cy + px*sn + py*cs]);
+    let bx0 = W, by0 = H, bx1 = 0, by1 = 0; for (const [px, py] of poly){ bx0 = Math.min(bx0, px); by0 = Math.min(by0, py); bx1 = Math.max(bx1, px); by1 = Math.max(by1, py); }
+    const m = document.createElement('canvas'); m.width = W; m.height = H; const g = m.getContext('2d');
+    g.beginPath(); poly.forEach(([px, py], i) => i ? g.lineTo(px, py) : g.moveTo(px, py)); g.closePath(); g.fill();
+    const mask = g.getImageData(Math.max(0, bx0|0), Math.max(0, by0|0), Math.max(1, Math.min(W, Math.ceil(bx1)) - Math.max(0, bx0|0)), Math.max(1, Math.min(H, Math.ceil(by1)) - Math.max(0, by0|0)));
+    const mx0 = Math.max(0, bx0|0), my0 = Math.max(0, by0|0), mw = mask.width;
+    paintField(x, W, H, bx0, by0, bx1, by1, [226, 212, 168], (X, Y) => {
+      const a = mask.data[((Y - my0)*mw + (X - mx0))*4 + 3]/255; if (!a) return 0;
+      return a*(0.55 + 0.08*vnoise(X*0.08/u + ph, Y*0.08/u) + (fineN(X, Y, ph|0) - 0.5)*0.06);
+    }, 'source-over');
+  }
+};
+
+const INK_MISHAPS = {
+  setoff(x, W, H, u, r, inks, names, src){ // set-off: a faint mirror image from the wet sheet stacked on top
+    const flip = r() < 0.5, ox = (r() - 0.5)*0.1*W, oy = (r() - 0.5)*0.1*H, a = 0.07 + r()*0.08;
+    // the ghost fades out softly where the sheets weren't pressed together
+    const g = document.createElement('canvas'); g.width = W; g.height = H; const gx = g.getContext('2d');
+    gx.save(); gx.translate(flip ? W + ox : ox, flip ? oy : H + oy); gx.scale(flip ? -1 : 1, flip ? 1 : -1); gx.drawImage(src, 0, 0); gx.restore();
+    const fx = W*(0.2 + r()*0.6), fy = H*(0.2 + r()*0.6), fr = Math.max(W, H)*(0.25 + r()*0.3), grad = gx.createRadialGradient(fx, fy, fr*0.2, fx, fy, fr);
+    grad.addColorStop(0, '#000'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+    gx.globalCompositeOperation = 'destination-in'; gx.fillStyle = grad; gx.fillRect(0, 0, W, H);
+    x.save(); x.globalCompositeOperation = 'multiply'; x.globalAlpha = a*1.4; x.drawImage(g, 0, 0); x.restore();
+  },
+  smear(x, W, H, u, r, inks, names, src){  // wet ink dragged by a finger or the next sheet
+    const sw = (50 + r()*110)*u, sh = (14 + r()*30)*u, sx = W*(0.1 + r()*0.75), sy = H*(0.1 + r()*0.75), ang = r()*Math.PI*2, len = (20 + r()*60)*u;
+    x.save(); x.globalCompositeOperation = 'multiply';
+    for (let i=1; i<=22; i++){
+      const t = i/22; x.globalAlpha = 0.2*(1 - t)**1.3;
+      x.drawImage(src, sx, sy, sw, sh, sx + Math.cos(ang)*len*t, sy + Math.sin(ang)*len*t, sw, sh*(1 - 0.3*t));
+    }
+    x.restore();
+  },
+  roller(x, W, H, u, r, inks){             // a roller streak: a thin band of ink right across the sheet
+    const ink = inks[(r()*inks.length)|0], vert = r() < 0.3, at = (vert ? W : H)*(0.08 + r()*0.84), th = (2 + r()*8)*u, ph = r()*99, a = 0.12 + r()*0.2;
+    const [bx0, by0, bx1, by1] = vert ? [at - th*2, 0, at + th*2, H] : [0, at - th*2, W, at + th*2];
+    paintField(x, W, H, bx0, by0, bx1, by1, ink, (X, Y) => {
+      const along = vert ? Y : X, across = (vert ? X : Y) - at - Math.sin(along*0.004/u + ph)*th*0.4;
+      const band = Math.exp(-((across/th)**2)), streak = vnoise(along*0.008/u + ph, across*0.6/u + ph);
+      return band*a*(0.4 + 0.9*streak)*(0.6 + 0.4*vnoise(along*0.0015/u, ph));
+    });
+  },
+  splatter(x, W, H, u, r, inks){           // a flick of ink: one drop, satellites flung one way, a few tails
+    const ink = inks[(r()*inks.length)|0], cx = W*(0.08 + r()*0.84), cy = H*(0.08 + r()*0.84), dir = r()*Math.PI*2, R0 = (4 + r()*8)*u;
+    const blobs = [[cx, cy, R0, 1]];
+    for (let i=0, n = 10 + (r()*22|0); i<n; i++){
+      const a = dir + (r() - 0.5)*1.4, d = R0*(1.5 + r()*r()*12), rr = Math.max(0.5*u, R0*(0.05 + r()*r()*0.45));
+      blobs.push([cx + Math.cos(a)*d, cy + Math.sin(a)*d, rr, r() < 0.2 ? 2.5 + r()*3 : 1, a]);
+    }
+    for (const [bx, by, br, el, a = 0] of blobs){
+      const ph = r()*99, cs = Math.cos(a), sn = Math.sin(a), ext = br*el*1.4 + 2*u;
+      paintField(x, W, H, bx - ext, by - ext, bx + ext, by + ext, ink, (X, Y) => {
+        const dx = X - bx, dy = Y - by, lx = (dx*cs + dy*sn)/el, ly = -dx*sn + dy*cs, th = Math.atan2(ly, lx);
+        const d = Math.hypot(lx, ly)/(br*(1 + 0.15*(vnoise(Math.cos(th)*2 + ph, Math.sin(th)*2 + ph) - 0.5)*2));
+        return d > 1.15 ? 0 : Math.min(1, (1.15 - d)/0.2)*(0.82 + 0.12*fineN(X, Y, ph|0));
+      });
+    }
+  },
+  bleed(x, W, H, u, r, inks){              // a blob of ink that has wicked out along the paper's fibres
+    const ink = inks[(r()*inks.length)|0], cx = W*(0.08 + r()*0.84), cy = H*(0.08 + r()*0.84), R = (6 + r()*14)*u, ph = r()*99;
+    paintField(x, W, H, cx - R*2.5, cy - R*2.5, cx + R*2.5, cy + R*2.5, ink, (X, Y) => {
+      const dx = X - cx, dy = Y - cy, th = Math.atan2(dy, dx), d = Math.hypot(dx, dy)/R;
+      const fib = vnoise(Math.cos(th)*6 + ph, Math.sin(th)*6 + ph)*0.9 + vnoise(X*0.3/u, Y*0.3/u + ph)*0.3;
+      const reach = 1 + fib*1.1;
+      return d < 1 ? 0.88 : d > reach ? 0 : 0.88*Math.pow(1 - (d - 1)/(reach - 1), 1.6)*(0.5 + 0.5*fineN(X, Y, ph|0));
+    });
+  }
+};
+const MARK_SETS = {stains:STAINS, print:PRINT_MARKS, ink:INK_MISHAPS};
 
 /* ---------- Annotation marks: pen, pencil, marker and highlighter notes that turn up on random frames ----------
    Each mark is drawn as a brush: the hand wobbles smoothly, pressure swells and tapers along the stroke, and the
@@ -1616,18 +1816,25 @@ function writeWord(word, cx, cy, size, rot, r){
   return out;
 }
 const HIGHLIGHTS = [[255, 236, 70], [255, 150, 205], [150, 240, 195]];
-function annotate(img, f, seed, amt){
+function annotate(img, f, seed, amt, kinds = ['notes'], inks = [[30, 30, 30]], names = []){
   const r = rng(seed*7 + f*7919 + 11);
+  if (!kinds.length) return img;
   let n = 0; for (let k=0; k<3; k++) if (r() < amt*(k ? 0.45 : 0.85)) n++;
   if (!n) return img;
   const c = toCanvas(img), x = c.getContext('2d'), W = c.width, H = c.height, u = Math.max(W, H)/1000;
-  const jit = a => (r() - 0.5)*2*a;
+  const jit = a => (r() - 0.5)*2*a, src = kinds.includes('ink') ? toCanvas(img) : null;
   const curve = (x0, y0, x1, y1, bend, steps = 24) => {
     const mx = (x0 + x1)/2 - (y1 - y0)*bend, my = (y0 + y1)/2 + (x1 - x0)*bend, out = [];
     for (let i=0; i<=steps; i++){ const t = i/steps, a = (1-t)*(1-t), b = 2*t*(1-t), d = t*t; out.push([a*x0 + b*mx + d*x1, a*y0 + b*my + d*y1]); }
     return out;
   };
   for (let k=0; k<n; k++){
+    const kind = kinds[(r()*kinds.length)|0];
+    if (kind !== 'notes'){
+      const set = MARK_SETS[kind], keys = Object.keys(set);
+      set[keys[(r()*keys.length)|0]](x, W, H, u, r, inks, names, src);
+      continue;
+    }
     const tool = MARK_TOOLS[(r()*MARK_TOOLS.length)|0], cx = W*(0.12 + r()*0.76), cy = H*(0.12 + r()*0.76), sz = (70 + r()*110)*u;
     const width = (tool.w[0] + r()*(tool.w[1] - tool.w[0]))*u, type = (r()*8)|0, strokes = [];
     let hi = null;
@@ -1816,7 +2023,17 @@ for (const [id, key, unit] of [['aFrames','frames',''], ['aFps','fps','/s'], ['a
   });
 }
 $('aPing').onchange = e => { anim.ping = e.target.checked; if (anim.on) animSoon(); };
-$('aMarks').onchange = e => { anim.marks = e.target.checked; $('aMarkRow').hidden = !anim.marks; if (anim.on) animSoon(); };
+$('aMarks').onchange = e => { anim.marks = e.target.checked; $('aMarkOpts').hidden = !anim.marks; if (anim.on) animSoon(); };
+function buildMarkUI(){
+  $('markSeg').replaceChildren(...MARK_KINDS.map(([v, label]) => {
+    const b = el('button', {type:'button', textContent:label, onclick:() => {
+      anim.markKinds = anim.markKinds.includes(v) ? anim.markKinds.filter(k => k !== v) : [...anim.markKinds, v];
+      buildMarkUI(); if (anim.on) animSoon();
+    }});
+    b.setAttribute('aria-pressed', anim.markKinds.includes(v)); return b;
+  }));
+}
+buildMarkUI();
 $('aMarkAmt').oninput = e => { anim.markAmt = +e.target.value; e.target.nextElementSibling.textContent = e.target.value; };
 $('aMarkAmt').onchange = () => { if (anim.on) animSoon(); };
 buildAnimUI();
